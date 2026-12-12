@@ -135,6 +135,11 @@ def save_draft(*, actor, topic_id, entity_type, external_id, base_version, expec
         if (draft.topic_id, draft.live_id, draft.draft_revision, draft.base_version) != (
                 topic_id, live_id, expected, base_version):
             raise Conflict()
+        if draft.imports.exists() and source_refs != draft.source_refs:
+            from .ingest.pipeline import content_hash
+            if (not all(isinstance(ref, dict) and "version" in ref for ref in source_refs)
+                    or not source_refs or draft.imports.latest("pk").payload_hash != content_hash(draft)):
+                raise ValidationError("Проверьте происхождение и ручные правки импортированного материала.")
     elif expected != 0:
         raise Conflict()
     _live(topic, entity_type, live_id, base_version)
@@ -211,11 +216,13 @@ def _locked(pk, expected):
 
 @transaction.atomic
 def approve(pk, expected, digest, *, actor):
+    from .ingest.pipeline import check_origins
     _check(actor)
     topic, program, draft = _locked(pk, expected)
     if draft.status != "draft" or draft.payload_hash != digest:
         raise Conflict()
     _prepare(topic, program, draft)
+    check_origins(draft)
     draft.status, draft.approved_hash = "approved", digest
     draft.approved_by, draft.approved_at = actor, timezone.now()
     draft.draft_revision += 1
@@ -245,6 +252,7 @@ def _write(obj):
 def publish(topic_id, expected, *, actor):
     """Publish the exact reviewed set for one topic. Never accept a selected subset."""
     from .corrections import apply_key
+    from .ingest.pipeline import check_origins
     _check(actor)
     topic, program = _lock_topic(topic_id)
     drafts = list(topic.drafts.filter(status__in=PENDING).select_for_update().order_by("entity_type", "pk"))
@@ -286,6 +294,7 @@ def publish(topic_id, expected, *, actor):
                 operation=draft.operation, reason=draft.reason, source_refs=draft.source_refs,
                 approved_by=draft.approved_by, approved_at=draft.approved_at, approved_hash=draft.approved_hash,
             )
+            check_origins(draft, item)
             if draft.operation == "key":
                 apply_key(item)
             draft.live_id, draft.base_version = obj.pk, obj.version

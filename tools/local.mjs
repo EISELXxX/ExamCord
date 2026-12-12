@@ -196,6 +196,7 @@ async function main(command) {
     return maintenance(env)
   }
   const localCommands = new Map([
+    ['ingest', 'ingest'],
     ['editor', 'appoint_editor'],
     ['access', 'course_access'],
     ['curriculum', 'check_curriculum'],
@@ -221,6 +222,15 @@ async function main(command) {
     if (state.db !== 'on' || !existsSync(secretsFile)) throw Error('Сначала запустите локальную базу Orbit.')
     const keys = prepareSecrets()
     if (command === 'backup') return maintenance({ ...env, PGPASSWORD: keys.app })
+    if (command === 'ingest') {
+      preparePrivateDirectory()
+      const child = spawnSync(python, [manage, 'ingest', ...args], {
+        cwd: root, env: applicationEnv(keys), windowsHide: true, stdio: 'inherit'
+      })
+      if (child.error) throw child.error
+      process.exitCode = child.status ?? 1
+      return
+    }
     console.log(run(python, [manage, localCommands.get(command), ...args], { env: applicationEnv(keys), cwd: api }))
     return
   }

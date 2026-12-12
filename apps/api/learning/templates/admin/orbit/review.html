@@ -1,5 +1,17 @@
 {% extends "admin/orbit/base.html" %}
 {% block workspace %}
+{% if pages %}
+<div class="orbit-review"><aside class="orbit-box orbit-pages">
+  <h2>Сверка с источником</h2>
+  {% for page, bbox in pages %}
+    <a href="{% url 'admin:orbit_source' page.pk %}" target="_blank" rel="noopener">
+      <img src="{% url 'admin:orbit_source' page.pk %}" loading="lazy" alt="{{ page }}">
+      {{ page.version.title }} · стр. {{ page.number }} ↗
+    </a>
+    <small>Область {{ bbox }} · {{ page.version.holder }}</small>
+  {% endfor %}
+</aside>
+{% endif %}
 <section class="orbit-box">
   <p class="orbit-kicker">{{ draft.get_entity_type_display }} · {{ draft.get_status_display }} · {{ draft.get_operation_display }}</p>
   <h2>{{ topic.title }}</h2>
@@ -22,4 +34,5 @@
     <a href="{% url 'admin:learning_contentdraft_changelist' %}?topic={{ topic.pk }}">К комплекту</a>
   </form>
 </section>
+{% if pages %}</div>{% endif %}
 {% endblock %}

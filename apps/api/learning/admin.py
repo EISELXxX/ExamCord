@@ -4,7 +4,8 @@ from django.utils.html import format_html
 
 from . import editor
 from .models import (ContentDraft, ContentRevision, Flashcard, Publication, PublicationItem,
-                     Question, ResultCorrection, Topic)
+                     Question, ResultCorrection, Topic, SourceDocument, SourceVersion, SourcePage,
+                     ImportBatch, ImportTask, ProcessingCost)
 from .publication import is_editor
 
 
@@ -44,6 +45,7 @@ class DraftAdmin(ReadOnly):
             path("edit/<int:pk>/", view(editor.edit), name="orbit_edit"),
             path("review/<int:pk>/", view(editor.review), name="orbit_review"),
             path("publish/<int:topic_id>/", view(editor.publish), name="orbit_publish"),
+            path("source/<int:pk>/", view(editor.source), name="orbit_source"),
         ]
 
 
@@ -121,3 +123,43 @@ class CorrectionAdmin(ReadOnly):
     def release(self, obj):
         pk = obj.item.publication_id
         return format_html('<a href="{}">#{}</a>', reverse("admin:learning_publication_change", args=[pk]), pk)
+
+
+@admin.register(SourceDocument, SourceVersion)
+class DocumentAdmin(ReadOnly):
+    ordering = ("-pk",)
+
+
+@admin.register(SourcePage)
+class PageAdmin(ReadOnly):
+    list_display = ("__str__", "preview")
+    readonly_fields = ("preview",)
+
+    @admin.display(description="Страница")
+    def preview(self, obj):
+        url = reverse("admin:orbit_source", args=[obj.pk])
+        return format_html('<a href="{}">Открыть изображение</a>', url)
+
+
+@admin.register(ImportBatch)
+class BatchAdmin(ReadOnly):
+    list_display = ("id", "created_at", "actor", "processor", "status", "files")
+    ordering = ("-pk",)
+    list_filter = ("status",)
+
+    @admin.display(description="Отчёт")
+    def files(self, obj):
+        url = reverse("admin:learning_importtask_changelist")
+        return format_html('<a href="{}?batch__id__exact={}">Файлы и страницы</a>', url, obj.pk)
+
+
+@admin.register(ImportTask)
+class TaskAdmin(ReadOnly):
+    list_display = ("filename", "batch", "page", "status", "updated_at")
+    list_filter = ("status", "batch")
+    ordering = ("-pk",)
+
+
+@admin.register(ProcessingCost)
+class CostAdmin(ReadOnly):
+    list_display = ("task_id", "engine", "attempts", "elapsed_ms", "tokens", "usd")

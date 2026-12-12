@@ -4,17 +4,18 @@ import uuid
 from functools import wraps
 
 from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.forms.models import fields_for_model, model_to_dict
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import publication as pub
-from .models import ContentDraft, Publication, PublicationItem, Topic
+from .models import ContentDraft, Publication, PublicationItem, Topic, SourcePage
 
 
 OWN = [{"rights": "own", "reference": "Авторский материал редактора"}]
@@ -225,7 +226,23 @@ def review(request, pk):
     last = draft.publicationitem_set.order_by("-pk").first()
     rows.append(("Источники", _show(last.source_refs if last else []), _show(draft.source_refs),
                  not last or last.source_refs != draft.source_refs))
-    return _page(request, "review", "Проверка материала", topic=draft.topic, draft=draft, rows=rows, ticket=token)
+    from .ingest.pipeline import page_for
+    pages = [(page_for(ref), ref["bbox"]) for ref in draft.source_refs if isinstance(ref, dict) and "version" in ref]
+    return _page(request, "review", "Проверка материала", topic=draft.topic, draft=draft,
+                 rows=rows, ticket=token, pages=pages)
+
+
+@_editor
+@require_GET
+def source(request, pk):
+    from .ingest.archive import digest
+    page = get_object_or_404(SourcePage, pk=pk)
+    path = settings.INGEST_ROOT / "previews" / page.preview_sha256
+    if not path.is_file() or digest(path) != page.preview_sha256:
+        raise Http404
+    response = FileResponse(path.open("rb"), content_type="image/png")
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @_editor

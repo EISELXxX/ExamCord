@@ -1,4 +1,10 @@
 .orbit-editor { max-width: 960px; line-height: 1.55; }
+.orbit-editor:has(.orbit-review) { max-width: 1540px; }
+.orbit-pages img { width: 100%; height: auto; display: block; margin: 14px 0 6px; }
+@media (min-width: 1060px) {
+  .orbit-review { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+  .orbit-pages { position: sticky; top: 16px; align-self: start; max-height: 84vh; overflow: auto; }
+}
 .orbit-editor h2 { font-weight: 650; margin: 0 0 12px; font-size: 1.35rem; }
 .orbit-box { border: 1px solid var(--hairline-color); border-radius: 16px; margin-bottom: 20px; padding: clamp(14px, 3vw, 28px); }
 .orbit-editor small { display: block; color: var(--body-quiet-color); margin: 5px 0; }

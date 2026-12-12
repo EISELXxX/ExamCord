@@ -13,6 +13,7 @@
     "status": "node tools/local.mjs status",
     "db": "node tools/local.mjs db",
     "editor": "node tools/local.mjs editor",
+    "ingest": "node tools/local.mjs ingest",
     "access": "node tools/local.mjs access",
     "curriculum": "node tools/local.mjs curriculum",
     "backup": "node tools/local.mjs backup",

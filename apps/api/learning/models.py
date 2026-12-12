@@ -592,3 +592,110 @@ class ResultCorrection(ImmutableRecord):
         verbose_name = "исправление результата"
         verbose_name_plural = "Исправления результатов"
         constraints = [models.UniqueConstraint(fields=("attempt", "item"), name="one_adjustment_per_key")]
+
+
+class SourceDocument(ImmutableRecord):
+    namespace = models.SlugField(max_length=80)
+    external_id = models.CharField(max_length=160)
+
+    class Meta:
+        verbose_name_plural = "Документы"
+        constraints = [models.UniqueConstraint(fields=("namespace", "external_id"), name="document_identity")]
+
+    def __str__(self):
+        return f"{self.namespace} / {self.external_id}"
+
+
+class SourceVersion(ImmutableRecord):
+    document = models.ForeignKey(SourceDocument, on_delete=models.PROTECT)
+    sha256 = models.CharField(max_length=64, db_index=True)
+    fingerprint = models.CharField(max_length=64, unique=True)
+    title = models.CharField(max_length=240)
+    edition = models.CharField(max_length=120)
+    holder = models.CharField(max_length=240)
+    rights = models.CharField(max_length=16)
+    permission = models.TextField(blank=True)
+    cloud_allowed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name_plural = "Версии источников"
+
+    def __str__(self):
+        return f"{self.title} · {self.edition} · {self.sha256[:10]}"
+
+
+class SourcePage(ImmutableRecord):
+    version = models.ForeignKey(SourceVersion, on_delete=models.PROTECT)
+    number = models.PositiveIntegerField()
+    transform = models.JSONField()
+    preview_sha256 = models.CharField(max_length=64)
+
+    class Meta:
+        verbose_name_plural = "Страницы"
+        constraints = [models.UniqueConstraint(fields=("version", "number"), name="source_page_number")]
+
+    def __str__(self):
+        return f"{self.version} · стр. {self.number}"
+
+
+class SourceLink(ImmutableRecord):
+    item = models.ForeignKey(PublicationItem, on_delete=models.PROTECT, related_name="sources")
+    page = models.ForeignKey(SourcePage, on_delete=models.PROTECT)
+    bbox = models.JSONField()
+    position = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("item", "position"), name="source_span")]
+
+
+class ImportBatch(models.Model):
+    input_sha256 = models.CharField(max_length=64, db_index=True)
+    processor = models.CharField(max_length=80)
+    actor = models.ForeignKey(AUTH_USER, on_delete=models.PROTECT)
+    status = models.CharField(max_length=20)
+    report = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name_plural = "Загрузки ZIP"
+
+    def __str__(self):
+        return f"ZIP № {self.pk} · {self.status}"
+
+
+class ImportTask(models.Model):
+    batch = models.ForeignKey(ImportBatch, related_name="tasks", on_delete=models.PROTECT)
+    filename = models.TextField()
+    sha256 = models.CharField(max_length=64, blank=True)
+    page = models.ForeignKey(SourcePage, null=True, on_delete=models.PROTECT)
+    status = models.CharField(max_length=20)
+    details = models.JSONField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name_plural = "Задачи импорта"
+        indexes = [models.Index(fields=["status", "updated_at"], name="import_status_time")]
+
+
+class ProcessingCost(ImmutableRecord):
+    task = models.OneToOneField(ImportTask, on_delete=models.PROTECT)
+    engine = models.CharField(max_length=48)
+    elapsed_ms = models.PositiveIntegerField()
+    attempts = models.PositiveIntegerField()
+    tokens = models.PositiveIntegerField(default=0)
+    usd = models.DecimalField(max_digits=12, decimal_places=6, default=0)
+
+    class Meta:
+        verbose_name_plural = "Затраты на обработку"
+
+
+class ImportRecord(ImmutableRecord):
+    batch = models.ForeignKey(ImportBatch, on_delete=models.PROTECT)
+    draft = models.ForeignKey(ContentDraft, related_name="imports", on_delete=models.PROTECT)
+    draft_revision = models.PositiveIntegerField()
+    payload_hash = models.CharField(max_length=64)
+    input_sha256 = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("draft", "draft_revision"), name="one_import_per_revision")]

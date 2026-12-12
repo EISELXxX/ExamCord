@@ -12,6 +12,7 @@ DEBUG = os.getenv("ENT_DEBUG") == "1"
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 # Registration never grants staff rights, even with a legacy launcher.
 LOCAL_OWNER = False
+INGEST_ROOT = BASE_DIR.parents[1] / ".local" / "runtime" / "ingest"
 # Pilot covers two topics. Full subject exams and levels require separate approval in C8.
 FULL_EXAM_ENABLED = False
 
