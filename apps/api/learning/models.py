@@ -58,7 +58,7 @@ KINDS = [
 
 
 class LocalSetup(models.Model):
-    """One atomic local bootstrap slot. Deleting the owner does not reopen it."""
+    """Single explicit editor appointment. Deleting the owner does not reopen it."""
     owner = models.ForeignKey(AUTH_USER, null=True, on_delete=models.SET_NULL)
 
 

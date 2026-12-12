@@ -10,7 +10,8 @@ DIST_DIR = BASE_DIR.parent / "web" / "dist"
 TESTING = "test" in sys.argv
 DEBUG = os.getenv("ENT_DEBUG") == "1"
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
-LOCAL_OWNER = os.getenv("ENT_LOCAL_OWNER") == "1"
+# Registration never grants staff rights, even with a legacy launcher.
+LOCAL_OWNER = False
 
 
 def local_secret():

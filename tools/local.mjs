@@ -24,6 +24,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(P
 Object.assign(env, {
   ENT_RUNTIME: runtime, ENT_CLUSTER: cluster, ENT_POSTGRES: postgres, ENT_MANAGE: manage,
   ENT_ADDRESS: address, ENT_DBPORT: dbPort, ENT_HTTPPORT: httpPort,
+  ENT_INITDB: initdb, ENT_PG_CTL: pg_ctl,
   TEMP: runtime, TMP: runtime, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1'
 })
 
@@ -39,7 +40,7 @@ function powershell(body, extra = {}) {
   return run(ps, ['-NoProfile', '-NonInteractive', '-Command', code], { env: { ...env, ...extra } })
 }
 
-function prepareSecrets() {
+function preparePrivateDirectory() {
   // The workspace can be on a drive shared with other Windows accounts.
   for (const dir of [join(root, '.local'), runtime]) {
     if (!existsSync(dir)) mkdirSync(dir)
@@ -55,6 +56,10 @@ function prepareSecrets() {
     }
     [System.IO.Directory]::SetAccessControl($env:ENT_RUNTIME, $acl)
   `)
+}
+
+function prepareSecrets() {
+  preparePrivateDirectory()
   if (existsSync(cluster) && lstatSync(cluster).isSymbolicLink()) throw Error('Недопустимая ссылка на pgdata')
   if (!existsSync(secretsFile)) {
     if (existsSync(cluster)) throw Error('У существующего кластера отсутствует secrets.json. Восстановите резервную копию.')
@@ -102,11 +107,15 @@ function listeners(stopApp = false) {
   `, { ENT_STOP: stopApp ? '1' : '0' }))
 }
 
-function database(keys, running) {
-  const pgEnv = {
+function applicationEnv(keys) {
+  return {
     ...env, PGHOST: host, PGPORT: dbPort, PGUSER: 'ent_app', PGDATABASE: 'ent', PGPASSWORD: keys.app,
-    PGCONNECT_TIMEOUT: '5', DJANGO_SECRET_KEY: keys.django, ENT_LOCAL_OWNER: '1'
+    PGCONNECT_TIMEOUT: '5', DJANGO_SECRET_KEY: keys.django
   }
+}
+
+function database(keys, running) {
+  const pgEnv = applicationEnv(keys)
   const version = join(cluster, 'PG_VERSION')
   if (!existsSync(version)) {
     const pass = join(runtime, 'init-' + randomBytes(12).toString('hex'))
@@ -173,7 +182,20 @@ async function startDjango(appEnv) {
 }
 
 async function main(command) {
-  if (!['start', 'stop', 'db', 'status'].includes(command)) throw Error('node tools/local.mjs start|stop|db|status')
+  const args = process.argv.slice(3)
+  const maintenance = (executionEnv) => {
+    const child = spawnSync(python, [join(root, 'tools', 'recovery.py'), command, ...args], {
+      cwd: root, env: executionEnv, windowsHide: true, stdio: 'inherit'
+    })
+    if (child.error) throw child.error
+    process.exitCode = child.status ?? 1
+  }
+  if (['verify-backup', 'test-pg'].includes(command)) {
+    // Recovery and tests must also work if the main database is unavailable.
+    preparePrivateDirectory()
+    return maintenance(env)
+  }
+  if (!['start', 'stop', 'db', 'status', 'backup', 'editor'].includes(command)) throw Error('Неизвестная команда Orbit.')
   const state = listeners(command === 'stop')
   if (command === 'status') {
     console.log('PostgreSQL: ' + state.db + ' · Django: ' + state.api + (state.api === 'on' ? ' · ' + site : ''))
@@ -189,6 +211,13 @@ async function main(command) {
     throw Error('Порт занят другим процессом. Не удалось подтвердить принадлежность этому проекту.')
   }
   if (!existsSync(python)) throw Error('Подготовьте apps/api/.venv с зависимостями API.')
+  if (command === 'backup' || command === 'editor') {
+    if (state.db !== 'on' || !existsSync(secretsFile)) throw Error('Сначала запустите локальную базу Orbit.')
+    const keys = prepareSecrets()
+    if (command === 'backup') return maintenance({ ...env, PGPASSWORD: keys.app })
+    console.log(run(python, [manage, 'appoint_editor', ...args], { env: applicationEnv(keys), cwd: api }))
+    return
+  }
   const appEnv = database(prepareSecrets(), state.db === 'on')
   if (command === 'db') return
   if (state.api === 'on') console.log(site)

@@ -1,12 +1,102 @@
 from datetime import timedelta
+from io import StringIO
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from .models import Attempt, ContentRevision, Flashcard, Question, Review, Topic
+from .models import Attempt, BetaAccess, ContentRevision, Flashcard, LocalSetup, Question, Review, Topic
 from .assessment import points, level
+
+
+def appoint(email, **kwargs):
+    return call_command("appoint_editor", email=email, stdout=StringIO(), **kwargs)
+
+
+class EditorAppointmentTests(TestCase):
+    def setUp(self):
+        self.email = "owner@example.test"
+        self.user = User.objects.create_user(self.email, self.email, "Synthetic_pass_5632")
+
+    def test_preview_and_invalid_confirmations_do_not_claim_the_slot(self):
+        self.assertIn(f"--user-id {self.user.pk}", appoint(self.email.upper()))
+        for address, options in [
+            (self.email, {}),
+            (self.email, {"user_id": self.user.pk + 1}),
+            ("missing@example.test", {"user_id": self.user.pk}),
+            ("", {"user_id": self.user.pk}),
+        ]:
+            with self.subTest(address=address, options=options), self.assertRaises(CommandError):
+                appoint(address, apply=True, **options)
+        self.assertFalse(LocalSetup.objects.exists())
+        self.assertFalse(User.objects.filter(is_staff=True).exists())
+        self.assertFalse(self.user.user_permissions.exists())
+
+    def test_appointment_is_limited_idempotent_and_cannot_be_transferred(self):
+        other = User.objects.create_user("other@example.test", "other@example.test", "Synthetic_pass_7372")
+        for _ in range(2):
+            appoint(self.email, user_id=self.user.pk, apply=True)
+        editor = User.objects.get(pk=self.user.pk)
+        self.assertTrue(editor.is_staff)
+        self.assertFalse(editor.is_superuser)
+        self.assertEqual(editor.password, self.user.password)
+        self.assertEqual(editor.get_all_permissions(), {
+            f"learning.{action}_{model}" for model in ("topic", "flashcard", "question")
+            for action in ("view", "add", "change")
+        })
+        with self.assertRaises(CommandError):
+            appoint(other.email, user_id=other.pk, apply=True)
+        self.assertEqual(LocalSetup.objects.get().owner_id, editor.pk)
+        other.refresh_from_db()
+        self.assertFalse(other.is_staff)
+        self.assertFalse(other.user_permissions.exists())
+
+    def test_preserves_legacy_owner(self):
+        other = User.objects.create_user("other@example.test", "other@example.test", "Synthetic_pass_7372")
+        LocalSetup.objects.create(pk=1, owner=self.user)
+        with self.assertRaises(CommandError):
+            appoint(other.email, user_id=other.pk, apply=True)
+        self.assertEqual(LocalSetup.objects.get().owner_id, self.user.pk)
+        self.assertFalse(User.objects.filter(is_staff=True).exists())
+
+    def test_rejects_extra_permissions_without_consuming_slot(self):
+        from django.contrib.auth.models import Permission
+
+        perm = Permission.objects.get(content_type__app_label="learning", codename="delete_topic")
+        self.user.user_permissions.add(perm)
+        with self.assertRaises(CommandError):
+            appoint(self.email, user_id=self.user.pk, apply=True)
+        self.assertFalse(LocalSetup.objects.exists())
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_staff)
+        self.assertEqual(self.user.get_all_permissions(), {"learning.delete_topic"})
+
+    def test_rejects_beta_even_if_it_has_matching_login_fields(self):
+        beta, _ = BetaAccess.issue("Test", "chem_bio")
+        beta.user.email = beta.user.username = "beta@example.test"
+        beta.user.set_password("Synthetic_pass_8231")
+        beta.user.save()
+        with self.assertRaises(CommandError):
+            appoint(beta.user.email, user_id=beta.user.pk, apply=True)
+        self.assertFalse(LocalSetup.objects.exists())
+        beta.user.refresh_from_db()
+        self.assertFalse(beta.user.is_staff)
+        self.assertFalse(beta.user.user_permissions.exists())
+
+    def test_rejects_inactive_superuser_and_ambiguous_addresses(self):
+        for changes in ({"is_active": False}, {"is_active": True, "is_superuser": True}):
+            User.objects.filter(pk=self.user.pk).update(**changes)
+            with self.assertRaises(CommandError):
+                appoint(self.email, user_id=self.user.pk, apply=True)
+        User.objects.filter(pk=self.user.pk).update(is_superuser=False)
+        User.objects.create_user("alias", self.email.upper(), "Synthetic_pass_7132")
+        with self.assertRaises(CommandError):
+            appoint(self.email, user_id=self.user.pk, apply=True)
+        self.assertFalse(LocalSetup.objects.exists())
+        self.assertFalse(User.objects.filter(is_staff=True).exists())
 
 
 class EndpointTests(TestCase):
@@ -42,10 +132,11 @@ class EndpointTests(TestCase):
         self.post("attempts/start", 409, mode="exam")
 
     @override_settings(LOCAL_OWNER=True)
-    def test_owner_local_only(self):
+    def test_first_registration_is_not_staff_even_with_legacy_flag(self):
         self.client = Client(HTTP_HOST="localhost:8024")
-        self.assertTrue(self.register()["user"]["staff"])
-        self.assertEqual(self.client.get("/admin/").status_code, 200)
+        self.assertFalse(self.register()["user"]["staff"])
+        self.assertFalse(LocalSetup.objects.exists())
+        self.assertEqual(self.client.get("/admin/").status_code, 302)
         self.assertFalse(User.objects.get().is_superuser)
         self.assertEqual(self.post("auth/logout")["user"], None)
         self.assertFalse(self.register("other@example.test")["user"]["staff"])
@@ -66,9 +157,7 @@ class EndpointTests(TestCase):
         self.post("read", 404, topicId=draft.pk)
         self.post("attempts/start", 409, topicId=self.topic.pk, mode="test")
 
-    @override_settings(LOCAL_OWNER=True)
     def test_beta_is_separate_from_editor(self):
-        from .models import BetaAccess
         self.client = Client(HTTP_HOST="127.0.0.1:8024")
         beta, token = BetaAccess.issue("Tester", "law_history")
         self.assertFalse(beta.user.has_usable_password())
@@ -83,10 +172,10 @@ class EndpointTests(TestCase):
         updated = self.post("profile", name="New", track="infomat", email="a@example.org", staff=True)["user"]
         self.assertEqual((updated["name"], updated["track"], updated["email"], updated["staff"]), ("New", "law_history", "", False))
         self.post("auth/logout")
-        owner = self.register()["user"]
-        self.assertTrue(owner["staff"])
-        self.assertFalse(owner["beta"])
-        self.assertEqual(owner["track"], "infomat")
+        student = self.register()["user"]
+        self.assertFalse(student["staff"])
+        self.assertFalse(student["beta"])
+        self.assertEqual(student["track"], "infomat")
 
     def test_beta_rotation_isolation_and_disable(self):
         from .models import BetaAccess
@@ -109,15 +198,17 @@ class EndpointTests(TestCase):
         a.user.save()
         self.post("auth/beta", 401, code=replacement)
 
-    @override_settings(LOCAL_OWNER=True)
-    def test_browser_registration_csrf_owner_and_signed_in_admin(self):
+    def test_browser_registration_csrf_and_explicit_editor(self):
         c = Client(enforce_csrf_checks=True, HTTP_HOST="127.0.0.1:8024")
         token = c.get("/api/v1/state/").cookies["csrftoken"].value
         registration = c.post("/api/v1/auth/register/", {
             "email": "editor@example.test", "name": "Editor", "password": "Synthetic_code_4672",
         }, content_type="application/json", HTTP_X_CSRFTOKEN=token, HTTP_ORIGIN="http://127.0.0.1:8024")
         self.assertEqual(registration.status_code, 200)
-        self.assertTrue(registration.json()["user"]["staff"])
+        user = registration.json()["user"]
+        self.assertFalse(user["staff"])
+        self.assertEqual(c.get("/admin/").status_code, 302)
+        appoint(user["email"], user_id=user["id"], apply=True)
         self.assertEqual(c.get("/admin/learning/topic/add/").status_code, 200)
         self.assertEqual(c.get("/admin/auth/user/").status_code, 403)
 
@@ -260,10 +351,10 @@ class EndpointTests(TestCase):
         with self.assertRaises(ValidationError):
             self.question(correct=["E"])
 
-    @override_settings(LOCAL_OWNER=True)
     def test_admin_editor_publishes_and_detects_stale_forms(self):
         self.client = Client(HTTP_HOST="127.0.0.1:8024")
-        self.register()
+        user = self.register()["user"]
+        appoint(user["email"], user_id=user["id"], apply=True)
         self.assertEqual(self.client.get("/admin/learning/question/add/").status_code, 200)
         self.assertEqual(self.client.get("/admin/learning/flashcard/add/").status_code, 200)
         self.assertEqual(self.client.get("/admin/auth/user/").status_code, 403)

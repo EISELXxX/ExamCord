@@ -12,6 +12,10 @@
     "stop": "node tools/local.mjs stop",
     "status": "node tools/local.mjs status",
     "db": "node tools/local.mjs db",
+    "editor": "node tools/local.mjs editor",
+    "backup": "node tools/local.mjs backup",
+    "verify-backup": "node tools/local.mjs verify-backup",
+    "test:pg": "node tools/local.mjs test-pg",
     "test": "npm run test -w apps/web"
   },
   "devDependencies": {

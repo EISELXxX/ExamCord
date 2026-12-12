@@ -2,9 +2,8 @@ import json
 from datetime import UTC, timedelta
 from functools import wraps
 
-from django.conf import settings
 from django.contrib import auth
-from django.contrib.auth.models import Permission, User
+from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -20,7 +19,7 @@ from fsrs import Card, Rating, Scheduler
 from rest_framework import serializers
 
 from . import assessment as exam
-from .models import Attempt, BetaAccess, Flashcard, LocalSetup, Review, Schedule, Topic, TopicState
+from .models import Attempt, BetaAccess, Flashcard, Review, Schedule, Topic, TopicState
 
 
 class Problem(Exception):
@@ -175,22 +174,6 @@ def register(request, data):
         user = User.objects.create_user(username=email, first_name=name, email=email, password=raw)
     except IntegrityError:
         raise Problem("exists", 409)
-    local_request = request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"} and (
-        request.get_host().split(":")[0] in {"localhost", "127.0.0.1"} or
-        request.get_host().startswith("[::1]")
-    )
-    # The unique first-registration marker is created even if owner mode is off.
-    _, first = LocalSetup.objects.get_or_create(pk=1, defaults={"owner": user})
-    if first and settings.LOCAL_OWNER and local_request and not User.objects.filter(
-        beta_access__isnull=True
-    ).exclude(pk=user.pk).exists():
-        user.is_staff = True
-        user.save(update_fields=["is_staff"])
-        user.user_permissions.set(Permission.objects.filter(
-            content_type__app_label="learning",
-            content_type__model__in=("topic", "flashcard", "question"),
-            codename__regex=r"^(view|add|change)_",
-        ))
     auth.login(request, user)
     return state_for(request)
 
