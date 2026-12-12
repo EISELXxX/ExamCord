@@ -1,0 +1,8 @@
+.venv/
+.django-secret
+__pycache__/
+*.py[cod]
+*.log
+*.sqlite3
+.env
+staticfiles/

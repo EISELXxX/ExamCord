@@ -1,0 +1,778 @@
+/* Orbit motion. The first interactive element is available from the first frame. */
+:root {
+  --settle: cubic-bezier(0.2, 0.78, 0.22, 1);
+  --lift: cubic-bezier(0.2, 0.85, 0.28, 1.22);
+  --slide: cubic-bezier(0.27, 0.04, 0.12, 1);
+  --tap: 145ms;
+  --move: 310ms;
+  --arrive: 390ms;
+}
+html {
+  scrollbar-gutter: stable;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+@keyframes unveil {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes icon-in {
+  from {
+    opacity: 0;
+    scale: 0.7;
+    rotate: -12deg;
+  }
+  62% {
+    scale: 1.06;
+    rotate: 2deg;
+  }
+}
+@keyframes mark {
+  from {
+    opacity: 0.2;
+    scale: 0.66;
+  }
+  60% {
+    scale: 1.14;
+  }
+}
+@keyframes roll-in {
+  from {
+    opacity: 0;
+    translate: var(--step, 14px) 0;
+  }
+}
+@keyframes grow {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.38;
+    scale: 0.72;
+    rotate: -8deg;
+  }
+  45% {
+    opacity: 1;
+    scale: 1.08;
+    rotate: 16deg;
+  }
+}
+@keyframes float-art {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  48% {
+    translate: 0 -2.4%;
+    rotate: -1.15deg;
+  }
+  75% {
+    rotate: 0.48deg;
+  }
+}
+@keyframes orbit-drift {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+@keyframes spin-in {
+  from {
+    opacity: 0;
+    rotate: -80deg;
+    scale: 0.65;
+  }
+}
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.963);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.002);
+  }
+}
+@keyframes popup-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.982);
+  }
+}
+@keyframes card-deal {
+  from {
+    opacity: 0.12;
+    transform: translate3d(var(--step, 26px), 3px, -65px) rotate(var(--tilt, 1.35deg));
+  }
+}
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0px at var(--theme-origin));
+  }
+  to {
+    clip-path: circle(var(--theme-radius) at var(--theme-origin));
+  }
+}
+
+/* Stagger small groups only. Long lists and reading content appear together. */
+.top .page-title,
+.small-brand {
+  animation: arrive 275ms var(--settle) backwards;
+}
+.page-enter > .page-flow > :not(.home-grid, .metrics),
+.page-enter > :is(.empty-state, .lr-page),
+.home-grid > *,
+.metrics > * {
+  animation: arrive var(--arrive) var(--settle) backwards;
+}
+.page-enter > .page-flow > :nth-child(2) {
+  animation-delay: 40ms;
+}
+.page-enter > .page-flow > :nth-child(3) {
+  animation-delay: 74ms;
+}
+.page-enter > .page-flow > :nth-child(4) {
+  animation-delay: 95ms;
+}
+.home-grid > :first-child,
+.metrics > :first-child {
+  animation-delay: 72ms;
+}
+.home-grid > :nth-child(2),
+.metrics > :nth-child(2) {
+  animation-delay: 110ms;
+}
+.metrics > :nth-child(3) {
+  animation-delay: 142ms;
+}
+.home .home-grid > :first-child {
+  animation-delay: 128ms;
+}
+.home .home-grid > :nth-child(2) {
+  animation-delay: 163ms;
+}
+.quick img,
+.subject .tile,
+.empty-icon svg,
+.small-empty > svg,
+.identity .avatar,
+.lr-emblem,
+.lr-art {
+  animation: icon-in 470ms var(--settle) 95ms backwards;
+}
+.quick:nth-child(2) img,
+.subject + .subject .tile {
+  animation-delay: 148ms;
+}
+.quick:nth-child(3) img {
+  animation-delay: 198ms;
+}
+.bar i {
+  transform-origin: left;
+  animation: grow 610ms var(--settle) 165ms backwards;
+}
+.metrics b,
+.lr-summary strong,
+.lr-count,
+.target-head strong {
+  font-variant-numeric: tabular-nums;
+}
+.metrics b,
+.lr-summary strong {
+  animation: arrive 320ms var(--settle) 90ms backwards;
+}
+.target-head strong {
+  animation: score-bump 225ms var(--settle);
+}
+@keyframes score-bump {
+  26% {
+    scale: 1.08;
+  }
+}
+[data-back='true'] {
+  --step: -14px;
+  --tilt: -1.35deg;
+}
+.week-nav strong,
+.week-grid {
+  animation: roll-in 265ms var(--settle) backwards;
+}
+.week-grid .today b,
+.week-grid .done svg {
+  animation: mark 360ms var(--settle) 140ms backwards;
+}
+.week-grid b {
+  transition:
+    background var(--tap),
+    scale var(--move) var(--lift);
+}
+
+/* One independently moving highlight, measured against a positioned parent. */
+.choices {
+  position: relative;
+  isolation: isolate;
+}
+.choices.auth-method {
+  margin-bottom: 16px;
+  width: 100%;
+}
+[data-rail]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: 0;
+  top: 0;
+  border-radius: 13px;
+  width: var(--rail-w);
+  height: var(--rail-h);
+  transform: translate3d(var(--rail-x), var(--rail-y), 0);
+  background: var(--accent-soft);
+  transition:
+    transform var(--move) var(--slide),
+    width var(--move) var(--slide),
+    height var(--move) var(--slide);
+}
+.choices[data-rail]::before {
+  border-radius: 10px;
+}
+[data-rail] .nav-link.selected,
+.choices[data-rail] button[aria-pressed='true'] {
+  background: transparent;
+}
+.mobile-nav[data-rail]::before {
+  left: 0;
+  top: -8px;
+  height: 3px;
+  border-radius: 0 0 6px 6px;
+  background: var(--accent);
+  clip-path: inset(0 25% round 0 0 6px 6px);
+}
+.nav-link.selected > svg,
+.choices [aria-pressed='true'] svg,
+.nav-link em {
+  animation: mark 340ms var(--settle);
+}
+@media (max-width: 920px) {
+  .sidebar {
+    transition:
+      transform 280ms var(--settle),
+      visibility 0s 280ms;
+  }
+  .sidebar.expanded {
+    transition:
+      transform 335ms var(--settle),
+      visibility 0s;
+  }
+  .scrim {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      opacity 215ms,
+      visibility 0s 220ms;
+  }
+  .scrim.expanded {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transition:
+      opacity 230ms,
+      visibility 0s;
+  }
+  .expanded .nav-link {
+    animation: roll-in var(--move) var(--settle) 35ms backwards;
+    --step: -10px;
+  }
+}
+
+/* Feedback on both pointer and keyboard interactions. */
+button,
+a,
+summary {
+  transition:
+    background-color var(--tap),
+    color var(--tap),
+    box-shadow 240ms var(--settle),
+    border-color 180ms,
+    transform 240ms var(--settle),
+    scale 235ms var(--lift);
+}
+:is(
+    .btn,
+    .icon-btn,
+    .direction,
+    .text-link,
+    .user-link,
+    .quick,
+    .row-link,
+    .resume,
+    .subject.first,
+    .lr-select-row,
+    .lr-navigator button,
+    .lr-back
+  ):not(:disabled):active {
+  scale: 0.971;
+  transition-duration: 80ms;
+}
+.icon-btn:not(:disabled):active {
+  scale: 0.89;
+}
+:is(.text-link, .btn, .direction, .user-link, .lr-select-row, .row-link, .subject, .quick, .pair) > svg,
+.nav-link svg,
+.quick img,
+.tile,
+.brand svg,
+.lr-mini {
+  transition:
+    transform var(--move) var(--lift),
+    rotate var(--move) var(--lift),
+    color var(--tap),
+    translate var(--move) var(--lift),
+    scale var(--move) var(--lift);
+}
+.direction[aria-expanded='true'] svg:last-child {
+  rotate: 180deg;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-motion='off']) .quick:hover,
+  :root:not([data-motion='off']) :is(.row-link, .resume):hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+    box-shadow:
+      0 10px 22px #2114520d,
+      0 3px 7px #21145207;
+  }
+  :root:not([data-motion='off']) .quick:hover img {
+    rotate: -7deg;
+    scale: 1.09;
+    translate: 0 -2px;
+  }
+  :root:not([data-motion='off']) :is(.btn.primary, .icon-btn:not(.bare)):enabled:hover {
+    transform: translateY(-1px);
+  }
+  :root:not([data-motion='off']) .brand:hover svg {
+    rotate: 52deg;
+  }
+  :root:not([data-motion='off']) :is(.nav-link, .week-grid > div):hover :is(svg, b) {
+    scale: 1.09;
+  }
+  :root:not([data-motion='off']) :is(.lr-select-row, .subject.first):hover :is(.tile, .lr-mini) {
+    rotate: -6deg;
+    scale: 1.06;
+  }
+  :root:not([data-motion='off'])
+    :is(a, button):hover
+    > :is(.lucide-chevron-right, .lucide-arrow-right):last-child {
+    translate: 3px 0;
+  }
+  :root:not([data-motion='off'])
+    :is(a, button):hover
+    > :is(.lucide-chevron-left, .lucide-arrow-left):first-child {
+    translate: -3px 0;
+  }
+  :root:not([data-motion='off']) .icon-btn:hover > .lucide-x {
+    rotate: 15deg;
+  }
+}
+.fields input:not([type='range']),
+.searchbox,
+.lr-pair select {
+  transition:
+    border-color 190ms,
+    box-shadow 190ms;
+}
+.fields input:not([type='range']):focus,
+.searchbox:focus-within,
+.lr-pair select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.switch input[type='checkbox'] {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  width: 42px;
+  height: 25px;
+  border-radius: 20px;
+  padding: 3px;
+  margin: 0;
+  background: color-mix(in srgb, var(--muted) 42%, var(--sub));
+  border: 0;
+  transition: background-color 200ms;
+}
+.switch input[type='checkbox']::before {
+  content: '';
+  width: 19px;
+  height: 19px;
+  background: white;
+  box-shadow: 0 1px 4px #19133738;
+  border-radius: 50%;
+  transition: transform 260ms var(--lift);
+}
+.switch input[type='checkbox']:checked {
+  background: #704bec;
+}
+.switch input[type='checkbox']:checked::before {
+  transform: translateX(17px);
+}
+@media (forced-colors: active) {
+  .switch input[type='checkbox'] {
+    appearance: auto;
+  }
+  .switch input[type='checkbox']::before {
+    content: none;
+  }
+}
+
+.exam-main .inset > .subject {
+  animation: arrive 320ms var(--settle) 55ms backwards;
+}
+.exam-main .inset > .subject + .subject {
+  animation-delay: 100ms;
+}
+.exam-main .inset > .subtle {
+  animation: unveil 320ms ease-out 130ms backwards;
+}
+
+/* Quiet, short orbits stay in the illustration area, clear of body text. */
+.hero-copy {
+  animation: arrive 425ms var(--settle) 30ms backwards;
+}
+.astro {
+  transform-origin: 52% 55%;
+  animation:
+    astro-in 670ms var(--settle) backwards,
+    float-art 6.8s ease-in-out 0.67s infinite;
+}
+@keyframes astro-in {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 12px, 0) rotate(4deg) scale(0.94);
+  }
+  70% {
+    opacity: 1;
+  }
+}
+.constellation {
+  position: absolute;
+  inset: 0 0 0 51%;
+  pointer-events: none;
+}
+.art-spark {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: white;
+  clip-path: polygon(
+    50% 0,
+    61% 32%,
+    69% 40%,
+    100% 50%,
+    68% 61%,
+    60% 70%,
+    50% 100%,
+    40% 70%,
+    32% 61%,
+    0 50%,
+    32% 40%,
+    40% 32%
+  );
+  animation: twinkle 4.3s ease-in-out infinite;
+}
+.constellation .art-spark:first-child {
+  top: 22%;
+  left: 8%;
+}
+.constellation .art-spark:nth-child(2) {
+  right: 9%;
+  top: 58%;
+  width: 19px;
+  height: 19px;
+  animation-delay: -1.4s;
+}
+.constellation .art-spark:nth-child(3) {
+  top: 81%;
+  left: 22%;
+  height: 10px;
+  width: 10px;
+  animation-delay: -2.8s;
+}
+.trajectory i,
+.art-orbit i {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  width: 5px;
+  height: 5px;
+  background: #fff;
+  box-shadow: 0 0 8px 1px #ffffffae;
+}
+@supports (offset-path: ellipse(50% 50% at 50% 50%)) {
+  .trajectory i,
+  .art-orbit i {
+    display: block;
+    offset-path: ellipse(50% 50% at 50% 50%);
+    animation: orbit-drift 26s linear -6s infinite;
+  }
+  .trajectory i:nth-child(2) {
+    animation-delay: -19s;
+  }
+}
+.orbit-art {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: none;
+  isolation: isolate;
+  width: 115px;
+  aspect-ratio: 1;
+  margin-inline: 24px 16px;
+  pointer-events: none;
+}
+.exam-head .orbit-art img {
+  width: 100%;
+  animation:
+    icon-in 0.58s var(--settle) 60ms backwards,
+    float-art 6s ease-in-out 0.65s infinite;
+}
+.art-orbit {
+  position: absolute;
+  inset: 23% -20%;
+  z-index: -1;
+  border-radius: 50%;
+  rotate: -23deg;
+  border: 1px solid color-mix(in srgb, var(--yellow) 24%, transparent);
+}
+.art-orbit i {
+  background: var(--yellow);
+  opacity: 0.65;
+  animation-duration: 13s;
+  box-shadow: none;
+}
+.orbit-art .art-spark {
+  background: color-mix(in srgb, var(--yellow) 78%, white);
+  right: 0;
+  bottom: 18%;
+  width: 12px;
+  height: 12px;
+}
+.orbit-art .art-spark:nth-child(2) {
+  left: 1%;
+  top: 14%;
+  width: 17px;
+  height: 17px;
+  animation-delay: -1.5s;
+}
+@media (max-width: 680px) {
+  .orbit-art {
+    width: 75px;
+    margin-inline: 15px 5px;
+  }
+  .orbit-art .art-spark:nth-child(2) {
+    width: 11px;
+    height: 11px;
+  }
+  .constellation {
+    top: 25%;
+  }
+  .constellation .art-spark:nth-child(2) {
+    right: 3%;
+    top: 38%;
+    width: 10px;
+    height: 10px;
+  }
+}
+@media (max-width: 380px) {
+  .orbit-art {
+    width: 60px;
+    margin-inline: 10px 0;
+  }
+}
+
+/* Dialogs close before the focus trap is released. */
+dialog[open] {
+  transform-origin: 50% 55%;
+  animation: popup-in 300ms var(--settle) backwards;
+}
+dialog[open]::backdrop {
+  animation: unveil 210ms ease-out backwards;
+}
+dialog[open][data-closing] {
+  pointer-events: none;
+  animation: popup-out 145ms ease-in forwards;
+}
+dialog[open][data-closing]::backdrop {
+  animation: unveil 145ms ease-in reverse forwards;
+}
+.dialog-body .dir-row,
+.dir-selected,
+.lr-steps li,
+.edit-name,
+.auth-fields {
+  animation: arrive 245ms var(--settle) backwards;
+}
+.dialog-body .dir-row:last-child {
+  animation-delay: 50ms;
+}
+.dir-selected > svg:last-child {
+  animation: mark 300ms var(--settle) 140ms backwards;
+}
+.toast {
+  animation:
+    popup-toast 0.31s var(--lift) backwards,
+    popup-toast 0.2s ease-in 3.17s reverse forwards;
+}
+@keyframes popup-toast {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+    scale: 0.97;
+  }
+}
+.notice,
+.lr-error {
+  animation: arrive 220ms var(--settle) backwards;
+}
+
+/* Learning & assessment. Only change questions on navigation, never on timer ticks. */
+.lr-deal {
+  animation: card-deal 320ms var(--settle) backwards;
+}
+.lr-rating {
+  animation: arrive 260ms var(--settle) 85ms backwards;
+}
+.lr-change {
+  animation: roll-in 230ms var(--settle) backwards;
+}
+.lr-question {
+  overflow: clip;
+}
+.lr-save > svg:not(.lr-spin),
+.lr-option > svg,
+.lr-done-btn svg,
+.lr-bookmark.is-saved svg,
+.lr-option.is-selected .lr-letter,
+.lr-navigator nav .is-answered {
+  animation: mark 240ms var(--settle);
+}
+.lr-feedback,
+.lr-detail[open] > div {
+  animation: arrive 0.24s var(--settle) backwards;
+}
+.lr-option .lr-letter {
+  transition:
+    color 150ms,
+    background-color 150ms;
+}
+.lr-option:has(button:active:enabled) .lr-letter {
+  scale: 0.94;
+}
+.lr-option > svg path,
+.lr-save > svg:not(.lr-spin) path,
+.week-grid .done svg path {
+  stroke-dasharray: 50;
+  animation: draw-mark 0.36s var(--settle) backwards;
+}
+@keyframes draw-mark {
+  from {
+    stroke-dashoffset: 50;
+  }
+}
+@supports (interpolate-size: allow-keywords) {
+  .lr-detail {
+    interpolate-size: allow-keywords;
+  }
+  .lr-detail::details-content {
+    overflow: clip;
+    block-size: 0;
+    transition:
+      block-size 270ms var(--settle),
+      content-visibility 270ms allow-discrete;
+  }
+  .lr-detail[open]::details-content {
+    block-size: auto;
+  }
+}
+
+/* A single radial sweep starts at the pressed sun, moon, or appearance choice. */
+:root[data-reveal='theme'] * {
+  transition: none !important;
+}
+:root[data-reveal='theme']::view-transition-old(root),
+:root[data-reveal='theme']::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-reveal='theme']::view-transition-new(root) {
+  animation: theme-reveal 0.47s cubic-bezier(0.27, 0.08, 0.13, 1) both;
+}
+.top-actions .icon-btn > svg {
+  animation: spin-in 0.38s var(--lift);
+}
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after,
+:root[data-motion='off'] dialog::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+:root[data-motion='off'] .lr-detail::details-content {
+  transition: none !important;
+}
+:root[data-motion='off'] progress::-webkit-progress-value {
+  transition: none !important;
+}
+:root[data-motion='off'] :is(a, button):active {
+  scale: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lr-detail::details-content {
+    transition: none !important;
+  }
+  progress::-webkit-progress-value {
+    transition: none !important;
+  }
+  *,
+  *::before,
+  *::after,
+  dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  :is(a, button):is(:hover, :active),
+  .quick:hover img,
+  .brand:hover svg,
+  :is(a, button):hover > svg,
+  .subject:hover .tile,
+  .lr-select-row:hover .lr-mini,
+  .week-grid > div:hover b,
+  .nav-link:hover svg {
+    scale: none !important;
+    translate: none !important;
+    rotate: none !important;
+  }
+  .quick:hover,
+  .row-link:hover,
+  .resume:hover,
+  .btn:hover,
+  .icon-btn:hover {
+    transform: none !important;
+  }
+}

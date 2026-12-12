@@ -1,0 +1,18 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("state/", views.state),
+    path("auth/register/", views.register),
+    path("auth/login/", views.login),
+    path("auth/beta/", views.beta_login),
+    path("auth/logout/", views.logout),
+    path("profile/", views.profile),
+    path("read/", views.read),
+    path("bookmark/", views.bookmark),
+    path("review/", views.review),
+    path("attempts/start/", views.start),
+    path("attempts/answer/", views.answer),
+    path("attempts/finish/", views.finish),
+]

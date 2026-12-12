@@ -1,0 +1,661 @@
+import { useMemo, useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowRight,
+  BookOpen,
+  Bookmark,
+  CalendarDays,
+  ChartNoAxesColumn,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  Clock3,
+  CodeXml,
+  FileQuestion,
+  FlaskConical,
+  Leaf,
+  Scale,
+  Globe2,
+  Flame,
+  History,
+  ListChecks,
+  LockKeyhole,
+  PencilLine,
+  Plus,
+  Search,
+  SquareRadical,
+  Target,
+  Trophy,
+  X,
+} from 'lucide-react'
+import { type PageProps, type State, type Track, post } from './api'
+import { t, count } from './ru'
+import { Choices, OrbitArt } from './motion'
+import {
+  activity,
+  appKey,
+  dateKey,
+  fmt,
+  matchTopic,
+  moveDay,
+  readLocal,
+  remaining,
+  streak,
+  targetDays,
+  week,
+  type Goal,
+} from './logic'
+
+export type ScreenProps = PageProps & { goal: Goal | null; editGoal: () => void; directions: () => void }
+
+export function Empty({
+  icon,
+  title,
+  subtitle,
+  children,
+}: {
+  icon: ReactNode
+  title: string
+  subtitle: string
+  children?: ReactNode
+}) {
+  return (
+    <div className="panel empty-state">
+      <span className="empty-icon">{icon}</span>
+      <h2>{title}</h2>
+      <p>{subtitle}</p>
+      {children}
+    </div>
+  )
+}
+
+function WeekPanel({ state }: { state: State }) {
+  const [offset, change] = useState(0)
+  const [backward, setBackward] = useState(false)
+  function step(delta: number) {
+    setBackward(delta < 0)
+    change((current) => Math.min(0, current + delta))
+  }
+  const today = new Date(),
+    days = week(moveDay(today, 7 * offset))
+  const active = activity(state, readLocal<string[]>(appKey(state) + 'activity', []))
+  const n = days.filter((day) => active.includes(dateKey(day))).length
+  return (
+    <section className="panel week">
+      <div className="section-head">
+        <h2>{t.week}</h2>
+        <Link className="icon-btn bare" to="/stats" aria-label={t.toStats}>
+          <ArrowRight size={19} />
+        </Link>
+      </div>
+      <div className="week-nav">
+        <button className="icon-btn bare" aria-label={t.lastWeek} onClick={() => step(-1)}>
+          <ChevronLeft />
+        </button>
+        <strong key={offset} data-back={backward}>
+          {days[0].getMonth() === days[6].getMonth()
+            ? days[0].getDate()
+            : fmt(days[0], { month: 'short', day: 'numeric' })}{' '}
+          – {fmt(days[6])}
+        </strong>
+        <button
+          className="icon-btn bare"
+          aria-label={t.nextWeek}
+          onClick={() => step(1)}
+          disabled={offset === 0}
+        >
+          <ChevronRight />
+        </button>
+      </div>
+      <div className="week-grid" key={offset} data-back={backward}>
+        {days.map((day, i) => {
+          const stamp = dateKey(day),
+            isToday = stamp === dateKey(today),
+            done = active.includes(stamp)
+          return (
+            <div
+              key={stamp}
+              className={(isToday ? 'today ' : '') + (done ? 'done' : '')}
+              title={fmt(day) + ' · ' + (done ? t.active : t.inactive)}
+            >
+              <span>{t.weekDays[i]}</span>
+              <b>{done ? <Check size={17} /> : day.getDate()}</b>
+            </div>
+          )
+        })}
+      </div>
+      <div className="week-total">
+        <span>{offset ? t.weekPast : t.weekGoal}</span>
+        <strong>
+          {n} {t.from7}
+        </strong>
+      </div>
+      <div className="bar">
+        <i style={{ width: (100 * n) / 7 + '%' }} />
+      </div>
+      <div className="streak">
+        <span className="warm">
+          <Flame size={20} />
+        </span>
+        {t.streak}
+        <strong>{streak(active)}</strong>
+      </div>
+    </section>
+  )
+}
+
+function Resume({ state }: { state: State }) {
+  const a = state.active
+  return a ? (
+    <Link className="panel resume" to={'/play/' + a.mode + (a.topicId ? '/' + a.topicId : '')}>
+      <Clock3 size={20} />
+      <div>
+        <b>{a.title}</b>
+        <small>{t.activeTest}</small>
+      </div>
+      <span>
+        {t.continue} <ArrowRight size={16} />
+      </span>
+    </Link>
+  ) : null
+}
+
+function UpcomingSubjects({ track }: { track: Track }) {
+  const current = t.tracks[track]
+  const icons = {
+    infomat: [CodeXml, SquareRadical],
+    law_history: [Scale, Globe2],
+    chem_bio: [FlaskConical, Leaf],
+    geo_bio: [Globe2, Leaf],
+  }[track]
+  return (
+    <>
+      {[current.subject, current.second].map((title, i) => {
+        if (track === 'infomat' && i === 0) return null
+        const Icon = icons[i]
+        return (
+          <div className="subject" key={title}>
+            <span className={i ? 'tile blue' : 'tile'}>
+              <Icon />
+            </span>
+            <strong>{title}</strong>
+            <span className="soon">
+              <LockKeyhole />
+              {t.soon}
+            </span>
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+export function TrackPending({ track, path, login }: { track?: Track; path: string; login: () => void }) {
+  if (!track)
+    return (
+      <Empty icon={<LockKeyhole />} title={t.subjects} subtitle={t.signInTrack}>
+        <button className="btn primary" onClick={login}>
+          {t.signIn}
+        </button>
+      </Empty>
+    )
+  const exam = path === '/exam' || path.startsWith('/play/exam')
+  const stats = path === '/stats' || path.startsWith('/results')
+  const hint = exam ? t.preparingExam : stats ? t.preparingStats : t.preparingHint
+  return (
+    <div className="page-flow">
+      <div className="panel exam-main">
+        <div className="exam-head">
+          <div>
+            <span className="eyebrow">{t.myDir}</span>
+            <h2>{t.tracks[track].full}</h2>
+          </div>
+          <OrbitArt src={exam ? '/clock.webp' : path.startsWith('/cards') ? '/deck.webp' : '/book.webp'} />
+        </div>
+        <section className="inset">
+          <UpcomingSubjects track={track} />
+          <p className="subtle">{hint}</p>
+        </section>
+      </div>
+      <Link className="text-link" to="/">
+        <ChevronLeft size={16} />
+        {t.toHome}
+      </Link>
+    </div>
+  )
+}
+
+export function Home(p: ScreenProps) {
+  const { state, goal } = p
+  const track = state.user?.track
+  const current = track && t.tracks[track]
+  const days = goal ? targetDays(goal.date) : 0
+  const label = days
+    ? t.daysUntil(count(days, t.day))
+    : goal?.date === dateKey(new Date())
+      ? t.todayGoal
+      : t.passed
+  const quick = [
+    ['book', t.lessons, t.lessonsSub, '/learn'],
+    ['deck', t.reviews, t.cardsSub, '/cards'],
+    ['clock', t.exam, t.examSub, '/exam'],
+  ]
+  const amount = state.topics.length
+  return (
+    <div className="home page-flow">
+      <section className="hero">
+        <div className="hero-copy" key={goal ? goal.date + '-' + goal.score : 'empty'}>
+          <h1>{goal ? t.scoreTitle(goal.score) : t.goalHero}</h1>
+          <p>{goal ? (current ? t.goalFormat(label, current.subject) : label) : t.heroText}</p>
+          <button className="btn primary" onClick={p.editGoal}>
+            {goal ? t.goalEdit : t.setGoal}
+            {goal ? <PencilLine size={17} /> : <ArrowRight size={18} />}
+          </button>
+        </div>
+        <div className="trajectory" aria-hidden="true">
+          <i />
+          <i />
+        </div>
+        <div className="constellation" aria-hidden="true">
+          <i className="art-spark" />
+          <i className="art-spark" />
+          <i className="art-spark" />
+        </div>
+        <img className="astro" src="/orbit.webp" fetchPriority="high" alt="" />
+      </section>
+      <Resume state={state} />
+      <section>
+        <h2 className="group-heading">{t.quick}</h2>
+        <div className="shortcuts">
+          {quick.map(([icon, title, sub, path]) => (
+            <Link to={path} key={path} className="panel quick">
+              <img src={'/' + icon + '.webp'} alt="" />
+              <div>
+                <strong>{title}</strong>
+                <small>{sub}</small>
+              </div>
+              <ChevronRight size={18} />
+            </Link>
+          ))}
+        </div>
+      </section>
+      <div className="home-grid">
+        <section className="panel subjects">
+          <div className="section-head">
+            <h2>{t.subjects}</h2>
+            {current && (
+              <button className="text-link" onClick={p.directions}>
+                {current.short}
+                <ChevronRight size={15} />
+              </button>
+            )}
+          </div>
+          {track === 'infomat' && (
+            <Link className="subject first" to="/learn">
+              <span className="tile">
+                <CodeXml />
+              </span>
+              <div>
+                <strong>{t.subject}</strong>
+                <small>
+                  {amount
+                    ? count(amount, t.topics) + ' · ' + Math.round((state.read.length * 100) / amount) + '%'
+                    : t.noTopics}
+                </small>
+              </div>
+              <ChevronRight />
+            </Link>
+          )}
+          {track ? (
+            <UpcomingSubjects track={track} />
+          ) : (
+            <div className="guest-track">
+              <span className="tile">
+                <BookOpen />
+              </span>
+              <p className="subtle">{t.signInTrack}</p>
+              <button className="btn" onClick={p.login}>
+                {t.signIn}
+              </button>
+            </div>
+          )}
+        </section>
+        <WeekPanel state={state} />
+      </div>
+    </div>
+  )
+}
+
+export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
+  const { state, savedOnly } = p
+  const [query, search] = useState(''),
+    [filter, setFilter] = useState(0)
+  const topics = state.topics.filter((item) => !savedOnly || state.saved.includes(item.id))
+  const visible = topics.filter(
+    (item) => matchTopic(item, query) && (!filter || state.read.includes(item.id) === (filter === 1)),
+  )
+  const groups = Array.from(new Set(visible.map((v) => v.section)))
+  async function save(topicId: number) {
+    if (!state.user) return p.login()
+    try {
+      p.update(await post<State>('bookmark/', { topicId }))
+    } catch {
+      p.toast(t.err)
+    }
+  }
+  return (
+    <div className="page-flow">
+      {!savedOnly && (
+        <div className="panel course-heading">
+          <span className="tile">
+            <CodeXml />
+          </span>
+          <div>
+            <h2>{t.subject}</h2>
+            <small>
+              {t.info} · {count(topics.length, t.topics)}
+            </small>
+          </div>
+          <button className="btn" onClick={p.directions}>
+            {t.direction}
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+      {!savedOnly && <Resume state={state} />}
+      {topics.length === 0 ? (
+        <Empty
+          icon={savedOnly ? <Bookmark /> : <BookOpen />}
+          title={savedOnly ? t.savedEmpty : t.emptyCourse}
+          subtitle={savedOnly ? t.savedDesc : t.emptyCourseDesc}
+        >
+          {savedOnly ? (
+            <Link className="btn primary" to="/learn">
+              {t.toLearn}
+              <ArrowRight size={16} />
+            </Link>
+          ) : state.user?.staff ? (
+            <a className="btn primary" href="/admin/">
+              <Plus size={16} />
+              {t.newTopic}
+            </a>
+          ) : null}
+        </Empty>
+      ) : (
+        <>
+          <div className="series-head">
+            <h2>{t.syllabus}</h2>
+            <div className="searchbox">
+              <Search size={18} />
+              <input
+                value={query}
+                aria-label={t.search}
+                placeholder={t.search}
+                onChange={(e) => search(e.target.value)}
+              />
+              {query && (
+                <button aria-label={t.clearSearch} onClick={() => search('')}>
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+          </div>
+          <Choices active={filter}>
+            {[t.topicsAll, t.read, t.unread].map((v, i) => (
+              <button key={v} aria-pressed={i === filter} onClick={() => setFilter(i)}>
+                {v}
+              </button>
+            ))}
+          </Choices>
+          {groups.map((section) => (
+            <section key={section} className="panel course-list">
+              <h3>{section || t.subject}</h3>
+              {visible
+                .filter((topic) => topic.section === section)
+                .map((topic) => (
+                  <div key={topic.id} className="item">
+                    <Link to={'/lesson/' + topic.id}>
+                      {state.read.includes(topic.id) ? <CircleCheck className="positive" /> : <BookOpen />}
+                      <div>
+                        <strong>{topic.title}</strong>
+                        {topic.description && <small>{topic.description}</small>}
+                      </div>
+                    </Link>
+                    <button
+                      className="icon-btn bare"
+                      onClick={() => save(topic.id)}
+                      aria-label={state.saved.includes(topic.id) ? t.unSaveTopic : t.saveTopic}
+                    >
+                      <Bookmark fill={state.saved.includes(topic.id) ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+                ))}
+            </section>
+          ))}
+          {!groups.length && (
+            <Empty icon={<Search />} title={t.nothingFound} subtitle={query ? t.otherQuery : t.noFiltered}>
+              <button
+                className="btn"
+                onClick={() => {
+                  search('')
+                  setFilter(0)
+                }}
+              >
+                {t.reset}
+              </button>
+            </Empty>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+export function Exam(p: PageProps) {
+  const navigate = useNavigate(),
+    { state } = p
+  const specs = [
+    [FileQuestion, 40, t.questions],
+    [Clock3, 80, t.minutes],
+    [Trophy, 50, t.points],
+  ] as const
+  return (
+    <div className="page-flow">
+      <Resume state={state} />
+      <div className="panel exam-main">
+        <div className="exam-head">
+          <div>
+            <span className="eyebrow">{t.examLead}</span>
+            <h1>{t.subject}</h1>
+          </div>
+          <OrbitArt src="/clock.webp" />
+        </div>
+        <div className="exam-specs">
+          {specs.map(([Icon, v, title]) => (
+            <div key={title}>
+              <Icon />
+              <b>{v}</b>
+              <span>{title}</span>
+            </div>
+          ))}
+        </div>
+        <div className="exam-action">
+          {!state.examReady && (
+            <div>
+              <strong>{t.examEmpty}</strong>
+              <small>{t.examHint}</small>
+            </div>
+          )}
+          <button
+            className="btn primary"
+            disabled={!state.examReady || !!state.active}
+            onClick={() =>
+              state.user ? navigate('/play/exam', { state: { startExam: true } }) : p.login()
+            }
+          >
+            {t.examStart}
+            <ArrowRight size={17} />
+          </button>
+        </div>
+      </div>
+      <div className="home-grid exam-info">
+        <section className="panel">
+          <h2>{t.examGuide}</h2>
+          <ul>
+            {t.examRules.map((rule) => (
+              <li key={rule}>{rule}</li>
+            ))}
+          </ul>
+        </section>
+        <section className="panel">
+          <h2>{t.structure}</h2>
+          {[t.single, t.context, t.pairs, t.many].map((label, i) => (
+            <div className="pair" key={label}>
+              {label}
+              <b>{i ? 5 : 25}</b>
+            </div>
+          ))}
+        </section>
+      </div>
+      <Link className="text-link" to="/results">
+        <History size={18} />
+        {t.history}
+        <ChevronRight size={15} />
+      </Link>
+    </div>
+  )
+}
+
+export function Stats({ state }: PageProps) {
+  const [period, select] = useState(1)
+  const history = state.history.filter(
+    (r) => period === 3 || Date.parse(r.finishedAt) >= Date.now() - [7, 30, 90][period] * 86400000,
+  )
+  const total = history.reduce((n, r) => n + r.maxScore, 0),
+    score = history.reduce((n, r) => n + r.score, 0)
+  const items = history.reduce((n, r) => n + r.items.length, 0),
+    seconds = history.reduce((n, r) => n + r.seconds, 0)
+  const goals = useMemo(
+    () =>
+      state.topics
+        .map((topic) => {
+          const seen = new Set<number>()
+          const responses = history
+            .filter((r) => r.topicId === topic.id)
+            .flatMap((a) => a.items)
+            .filter((item) => {
+              if (seen.has(item.id) || !item.maxScore) return false
+              seen.add(item.id)
+              return true
+            })
+            .slice(0, 20)
+          return {
+            topic,
+            n: responses.length,
+            rate:
+              (responses.reduce((sum, item) => sum + item.score / item.maxScore, 0) + 1) /
+              (responses.length + 2),
+          }
+        })
+        .filter((v) => v.n >= 5 && v.rate < 0.75)
+        .sort((a, b) => a.rate - b.rate)
+        .slice(0, 3),
+    [state, period],
+  )
+  const upcoming = remaining(state)
+  return (
+    <div className="page-flow">
+      <Choices active={period}>
+        {t.periods.map((label, i) => (
+          <button key={label} onClick={() => select(i)} aria-pressed={i === period}>
+            {label}
+          </button>
+        ))}
+      </Choices>
+      <div className="metrics">
+        {(
+          [
+            [ChartNoAxesColumn, t.correct, total ? Math.round((100 * score) / total) + '%' : t.emptyMark],
+            [ListChecks, t.attempts, history.length],
+            [Clock3, t.avgTime, items ? Math.round(seconds / items) + ' ' + t.seconds : t.emptyMark],
+          ] as const
+        ).map(([Icon, label, value]) => (
+          <div className="panel" key={label}>
+            <Icon />
+            <span>{label}</span>
+            <b key={period}>{value}</b>
+          </div>
+        ))}
+      </div>
+      <div className="home-grid">
+        <div className="panel inset">
+          <div className="section-head">
+            <h2>{t.history}</h2>
+            <Link className="text-link" to="/results">
+              {t.allResults}
+              <ChevronRight size={16} />
+            </Link>
+          </div>
+          {history.length ? (
+            history.slice(0, 6).map((r) => (
+              <Link className="pair" key={r.id} to={'/results/' + r.id}>
+                <div>
+                  <strong>{r.title}</strong>
+                  <small>{fmt(new Date(r.finishedAt))}</small>
+                </div>
+                <b>
+                  {r.score}/{r.maxScore}
+                </b>
+              </Link>
+            ))
+          ) : (
+            <div className="small-empty">
+              <History />
+              <b>{t.noHistory}</b>
+              <p>{t.noHistoryHint}</p>
+            </div>
+          )}
+        </div>
+        <section className="panel inset">
+          <div className="section-head">
+            <h2>{t.subject}</h2>
+            <Target />
+          </div>
+          <div className="pair">
+            {t.completed}
+            <b>{state.topics.length ? state.read.length + ' / ' + state.topics.length : t.emptyMark}</b>
+          </div>
+          <div className="bar">
+            <i style={{ width: (100 * state.read.length) / Math.max(1, state.topics.length) + '%' }} />
+          </div>
+          <div className="pair">
+            {t.level}
+            <strong>{state.level || t.levelEmpty}</strong>
+          </div>
+          {!state.level && <p className="subtle">{t.levelInfo}</p>}
+        </section>
+      </div>
+      <section className="panel inset">
+        <h2>{t.suggest}</h2>
+        {goals.length ? (
+          goals.map((r) => (
+            <Link className="pair" key={r.topic.id} to={'/lesson/' + r.topic.id}>
+              <b>{r.topic.title}</b>
+              <span>
+                {Math.round(r.rate * 100)}% · {t.repeat} →
+              </span>
+            </Link>
+          ))
+        ) : upcoming ? (
+          <Link className="pair" to={'/lesson/' + upcoming.id}>
+            {t.suggestNew}
+            <b>{upcoming.title} →</b>
+          </Link>
+        ) : (
+          <p className="subtle">{state.topics.length ? t.suggestComplete : t.suggestDesc}</p>
+        )}
+      </section>
+    </div>
+  )
+}

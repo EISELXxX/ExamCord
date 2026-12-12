@@ -1,0 +1,216 @@
+"""Immutable attempt snapshots and automatic selection for the computer science exam."""
+import hashlib
+import random
+from collections import Counter, defaultdict
+from datetime import timedelta
+from threading import Lock
+
+from django.core.cache import cache
+from django.utils import timezone
+
+from .models import Question, Topic
+
+RNG = random.SystemRandom()
+_SOLVER_LOCK = Lock()
+
+
+class AssessmentBlueprint:
+    types = {"single": 25, "context": 5, "matching": 5, "multiple": 5}
+    difficulty = {"A": 20, "B": 12, "C": 8}
+    minutes = 80
+    versions = 4
+    points = 50
+
+
+def max_points(kind):
+    return 2 if kind in {"multiple", "matching"} else 1
+
+
+def points(kind, correct, answer):
+    if kind == "matching":
+        return sum(1 for x, y in zip(correct, answer) if x == y)
+    if kind != "multiple":
+        return int(correct == answer)
+    if set(correct) == set(answer):
+        return 2
+    hits = len(set(answer) & set(correct))
+    misses = len(set(answer) - set(correct))
+    return int(misses <= 1 and hits >= max(1, len(correct) - 1))
+
+
+def feedback(q):
+    return {"correct": q["correct"], "explanation": q["explanation"]}
+
+
+def public(q):
+    return {k: q[k] for k in ("id", "kind", "text", "context", "options", "pairs")}
+
+
+def snapshot(q, fresh):
+    return {
+        "id": q.pk, "kind": q.kind, "text": q.text, "context": q.context,
+        "options": q.options, "pairs": q.pairs, "correct": q.correct,
+        "explanation": q.explanation, "family": q.family, "revision": q.version,
+        "fresh": fresh,
+    }
+
+
+def play(attempt):
+    return {
+        "id": attempt.pk, "title": attempt.title, "mode": attempt.mode,
+        "topicId": attempt.topic_id, "deadline": attempt.deadline,
+        "questions": [public(q) for q in attempt.questions], "answers": attempt.answers,
+        "feedback": {str(q["id"]): feedback(q) for q in attempt.questions
+                     if attempt.mode == "quiz" and str(q["id"]) in attempt.answers},
+    }
+
+
+def result(attempt):
+    items = []
+    for q in attempt.questions:
+        answer = attempt.answers.get(str(q["id"]), [])
+        items.append({
+            **public(q), **feedback(q), "answer": answer, "maxScore": max_points(q["kind"]),
+            "score": points(q["kind"], q["correct"], answer),
+        })
+    return {
+        "id": attempt.pk, "title": attempt.title, "mode": attempt.mode,
+        "topicId": attempt.topic_id, "finishedAt": attempt.finished_at,
+        "seconds": max(0, int((attempt.finished_at - attempt.started_at).total_seconds())),
+        "score": sum(x["score"] for x in items), "maxScore": sum(x["maxScore"] for x in items),
+        "items": items,
+    }
+
+
+def level(history):
+    """Only first exposures in completed, current strict exams can confirm a level."""
+    earned = possible = 0
+    cutoff = timezone.now() - timedelta(days=120)
+    for a in history:
+        if a.mode != "exam" or a.finished_at < cutoff:
+            continue
+        for q in a.questions:
+            if q["fresh"]:
+                earned += points(q["kind"], q["correct"], a.answers.get(str(q["id"]), []))
+                possible += max_points(q["kind"])
+        if possible >= 3 * AssessmentBlueprint.points:
+            break
+    if possible < 2 * AssessmentBlueprint.points:
+        return None
+    tiers = ((90, "C2"), (80, "C1"), (70, "B2"), (55, "B1"), (40, "A2"), (0, "A1"))
+    return next(name for threshold, name in tiers if earned * 100 >= threshold * possible)
+
+
+def _solve(questions, sections, forms, previous=(), prefer_new=None):
+    """One binary variable per item/form, constrained jointly to preserve future options."""
+    types = Counter(q.kind for q in questions)
+    if any(types[k] < n * forms for k, n in AssessmentBlueprint.types.items()):
+        return []
+    # Z3's global default context is not thread-safe. Each call is short and bounded.
+    with _SOLVER_LOCK:
+        import z3
+        solver = z3.Solver()
+        solver.set(timeout=3000, random_seed=RNG.randrange(1, 100000))
+        questions = list(questions)
+        RNG.shuffle(questions)
+        families = defaultdict(list)
+        texts = defaultdict(list)
+        first = {}
+        for form in range(forms):
+            groups = defaultdict(list)
+            contexts = defaultdict(list)
+            for q in questions:
+                choice = z3.Bool(f"q_{q.pk}_{form}")
+                if form == 0:
+                    first[q] = choice
+                groups[q.kind].append(choice)
+                groups[q.difficulty].append(choice)
+                groups[("section", q.topic.section)].append(choice)
+                families[q.family].append(choice)
+                texts[(" ".join(q.text.casefold().split()), q.context.strip().casefold())].append(choice)
+                if q.kind == "context":
+                    contexts[q.context.strip().casefold()].append(choice)
+            for tag, count in {**AssessmentBlueprint.types, **AssessmentBlueprint.difficulty}.items():
+                if len(groups[tag]) < count:
+                    return []
+                solver.add(z3.PbEq([(v, 1) for v in groups[tag]], count))
+            for section in sections:
+                solver.add(z3.Or(groups[("section", section)]))
+            for group in contexts.values():
+                if len(group) != 5:
+                    solver.add(z3.Not(z3.Or(group)))
+                else:
+                    solver.add(*(v == group[0] for v in group[1:]))
+        for duplicates in (*families.values(), *texts.values()):
+            if len(duplicates) > 1:
+                solver.add(z3.AtMost(*duplicates, 1))
+        for seen in previous:
+            solver.add(z3.Or([x for q, x in first.items() if q.family not in seen]))
+        if solver.check() != z3.sat:
+            return []
+        solution = solver.model()
+        if prefer_new:
+            candidates = [(x, 1) for q, x in first.items() if q.family in prefer_new]
+            low, high = 0, min(40, len(candidates))
+            while low < high:
+                mid = (low + high + 1) // 2
+                solver.push()
+                solver.add(z3.PbGe(candidates, mid))
+                if solver.check() == z3.sat:
+                    low, solution = mid, solver.model()
+                else:
+                    high = mid - 1
+                solver.pop()
+        return [q for q, x in first.items() if z3.is_true(solution.eval(x))]
+
+
+def exam_pool():
+    return list(Question.objects.filter(published=True, topic__published=True, mode="exam")
+                .select_related("topic").order_by("id"))
+
+
+def ready(pool):
+    if len(pool) < 160:
+        return False
+    sections = set(Topic.objects.filter(published=True).values_list("section", flat=True))
+    signature = [(q.pk, q.version, q.kind, q.context, q.difficulty, q.family, q.topic.section) for q in pool]
+    key = "ready_" + hashlib.sha256(repr((sorted(sections), signature)).encode()).hexdigest()
+    return cache.get_or_set(key, lambda: bool(_solve(pool, sections, 4)), timeout=300)
+
+
+def exam_questions(user, now):
+    past = list(user.attempt_set.filter(mode="exam"))
+    if past and past[0].started_at + timedelta(days=7) > now:
+        return [], "cooldown"
+    pool = exam_pool()
+    if not ready(pool):
+        return [], "empty"
+    sections = set(Topic.objects.filter(published=True).values_list("section", flat=True))
+    last_seen = {}
+    context_seen = {}
+    previous = []
+    for a in past:
+        previous.append({q["family"] for q in a.questions})
+        for q in a.questions:
+            last_seen.setdefault(q["family"], a.started_at)
+            if q["kind"] == "context":
+                context_seen.setdefault(q["context"].strip().casefold(), a.started_at)
+
+    def exposure(q):
+        return last_seen.get(q.family) or context_seen.get(q.context.strip().casefold())
+
+    unseen = [q for q in pool if not exposure(q)]
+    selected = _solve(unseen, sections, max(1, 4 - len(past)))
+    if not selected and len(past) >= 4:
+        eligible = [q for q in pool if not exposure(q) or exposure(q) <= now - timedelta(days=28)]
+        selected = _solve(eligible, sections, 1, previous, {q.family for q in unseen})
+    if not selected:
+        return [], "cooldown"
+    selected.sort(key=lambda q: list(AssessmentBlueprint.types).index(q.kind))
+    return [snapshot(q, not exposure(q)) for q in selected], None
+
+
+def practice_questions(topic, mode):
+    pool = list(topic.questions.filter(published=True, mode=mode))
+    size = 5 if mode == "quiz" else 10
+    return [snapshot(q, False) for q in RNG.sample(pool, min(size, len(pool)))]

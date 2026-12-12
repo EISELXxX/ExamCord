@@ -1,0 +1,14 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ title }} · Orbit{% endblock %}
+{% block branding %}<a href="{% url 'admin:index' %}" id="site-name">Orbit · Редактор</a>{% endblock %}
+{% block extrastyle %}{{ block.super }}
+<style>
+:root,html[data-theme=light],html[data-theme=dark]{
+ --header-bg:#392977;--header-color:#fff;--header-branding-color:#fff;
+ --primary:#6d50d5;--secondary:#5540b0;--breadcrumbs-bg:#543caa;
+ --button-bg:#6847e1;--button-hover-bg:#5633c6;--default-button-bg:#6742df;--default-button-hover-bg:#593acf;
+ --selected-row:var(--darkened-bg);--accent:#f2ecff
+}
+#header{padding-block:15px}#site-name{font-weight:700;font-size:22px;letter-spacing:-.5px}
+.module{border-radius:12px;overflow:hidden}input,textarea,select,.submit-row{border-radius:7px!important}
+</style>{% endblock %}
