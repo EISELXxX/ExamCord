@@ -197,6 +197,9 @@ class EndpointTests(TestCase):
         self.post("attempts/start", 409, mode="quiz", topicId=self.topic.pk)
 
     def setUp(self):
+        from .models import _publication_writes
+        # Synthetic C1 fixtures, including the 160-question exam bank.
+        self.enterContext(_publication_writes())
         self.topic = Topic.objects.get(subject_id="informatics", code="number-systems")
         self.topic.body, self.topic.published = "T", True
         self.topic.save()
@@ -302,7 +305,8 @@ class EndpointTests(TestCase):
         self.assertFalse(user["staff"])
         self.assertEqual(c.get("/admin/").status_code, 302)
         appoint(user["email"], user_id=user["id"], apply=True)
-        self.assertEqual(c.get("/admin/learning/topic/add/").status_code, 200)
+        self.assertEqual(c.get("/admin/learning/topic/add/").status_code, 403)
+        self.assertEqual(c.get("/admin/learning/contentdraft/").status_code, 200)
         self.assertEqual(c.get("/admin/auth/user/").status_code, 403)
 
     def test_track_hides_existing_progress_and_denies_direct_actions(self):
@@ -389,7 +393,7 @@ class EndpointTests(TestCase):
         d = {"attemptId": a, "questionId": q.pk}
         for answer in [["", "D"], [], ["A", ""]]:
             self.assertEqual(self.post("attempts/answer", **d, answer=answer), {"saved": True})
-        Attempt.objects.filter(pk=a).update(deadline=timezone.now() - timedelta(seconds=1))
+        Attempt._base_manager.filter(pk=a).update(deadline=timezone.now() - timedelta(seconds=1))
         self.post("attempts/answer", 409, **d, answer=["A", "D"])
         self.assertEqual(self.get()["history"][0]["score"], 1)
 
@@ -425,10 +429,13 @@ class EndpointTests(TestCase):
             for a in Attempt.objects.all():
                 a.started_at -= timedelta(days=7)
                 a.finished_at -= timedelta(days=7)
-                a.save()
+                # Simulate the passage of time on isolated synthetic records.
+                Attempt._base_manager.filter(pk=a.pk).update(started_at=a.started_at, finished_at=a.finished_at)
         self.assertEqual(len(exposed), 160)
         self.assertEqual(self.get()["level"], "A1")
-        Question.objects.filter(kind="context").update(context="same")
+        for q in Question.objects.filter(kind="context"):
+            q.context = "same"
+            q.save()
         self.assertFalse(self.get()["examReady"])
 
     def test_partial_points(self):
@@ -445,21 +452,20 @@ class EndpointTests(TestCase):
         with self.assertRaises(ValidationError):
             self.question(correct=["E"])
 
-    def test_admin_editor_publishes_and_detects_stale_forms(self):
+    def test_admin_editor_cannot_bypass_drafts(self):
         self.client = Client(HTTP_HOST="127.0.0.1:8024")
         user = self.register()["user"]
         appoint(user["email"], user_id=user["id"], apply=True)
-        self.assertEqual(self.client.get("/admin/learning/question/add/").status_code, 200)
-        self.assertEqual(self.client.get("/admin/learning/flashcard/add/").status_code, 200)
+        self.assertEqual(self.client.get("/admin/learning/question/add/").status_code, 403)
+        self.assertEqual(self.client.get("/admin/learning/flashcard/add/").status_code, 403)
         self.assertEqual(self.client.get("/admin/auth/user/").status_code, 403)
         path = f"/admin/learning/topic/{self.topic.pk}/change/"
-        self.assertContains(self.client.get(path), "original_version")
+        self.assertEqual(self.client.get(path).status_code, 200)
         payload = {"title": "Updated", "position": 0, "body": "New body", "section": "Test",
                    "published": "on", "original_version": 1, "_save": "Save"}
-        self.assertEqual(self.client.post(path, payload).status_code, 302)
-        self.assertEqual(self.get()["topics"][0]["body"], "New body")
-        self.assertContains(self.client.post(path, payload), "Редакция изменилась")
-        self.assertEqual(ContentRevision.objects.filter(model="topic").count(), 2)
+        self.assertEqual(self.client.post(path, payload).status_code, 403)
+        self.assertEqual(self.get()["topics"][0]["body"], "T")
+        self.assertEqual(ContentRevision.objects.filter(model="topic").count(), 1)
 
     def test_late_offline_events_replayed_in_time_order(self):
         c = self.card()

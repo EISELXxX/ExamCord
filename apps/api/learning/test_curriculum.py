@@ -15,6 +15,8 @@ from .models import (BetaAccess, ContentRevision, CurriculumUnit, CurriculumVers
 
 class CurriculumTests(TestCase):
     def setUp(self):
+        from .models import _publication_writes
+        self.enterContext(_publication_writes())
         self.version = CurriculumVersion.objects.get(code="2026", subject_id="informatics")
         self.unit = self.version.units.get(official_code="04")
         self.other = self.version.units.get(official_code="05")

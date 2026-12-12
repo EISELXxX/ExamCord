@@ -1,0 +1,25 @@
+{% extends "admin/orbit/base.html" %}
+{% block workspace %}
+<section class="orbit-box">
+  <p class="orbit-kicker">{{ draft.get_entity_type_display }} · {{ draft.get_status_display }} · {{ draft.get_operation_display }}</p>
+  <h2>{{ topic.title }}</h2>
+  <p>{{ draft.curriculum }} · {{ draft.locale|upper }} · Черновик {{ draft.draft_revision }}</p>
+  {% if draft.reason %}<p>{{ draft.reason }}</p>{% endif %}
+  <div class="orbit-diff"><strong>Текущая версия · {{ draft.base_version }}</strong><strong>Предложено</strong></div>
+  {% for label, before, after, changed in rows %}
+  <div class="orbit-comparison {% if changed %}changed{% endif %}">
+    <b>{{ label }}{% if changed %} · изменено{% endif %}</b>
+    <div class="orbit-diff"><pre>{{ before }}</pre><pre>{{ after }}</pre></div>
+  </div>
+  {% endfor %}
+  <details><summary>Идентификатор и контрольная сумма</summary><pre>{{ draft.namespace }} / {{ draft.external_id }}
+{{ draft.payload_hash }}</pre></details>
+  <form method="post" class="orbit-actions">
+    {% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}">
+    {% if draft.status == "draft" %}<button class="button default" name="action" value="approve">Подтвердить проверку</button>{% endif %}
+    <a href="{% url 'admin:orbit_edit' draft.pk %}">Изменить</a>
+    {% if draft.status == "draft" or draft.status == "approved" %}<button class="button" name="action" value="withdraw">Отложить</button>{% endif %}
+    <a href="{% url 'admin:learning_contentdraft_changelist' %}?topic={{ topic.pk }}">К комплекту</a>
+  </form>
+</section>
+{% endblock %}

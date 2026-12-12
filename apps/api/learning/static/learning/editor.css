@@ -1,0 +1,25 @@
+.orbit-editor { max-width: 960px; line-height: 1.55; }
+.orbit-editor h2 { font-weight: 650; margin: 0 0 12px; font-size: 1.35rem; }
+.orbit-box { border: 1px solid var(--hairline-color); border-radius: 16px; margin-bottom: 20px; padding: clamp(14px, 3vw, 28px); }
+.orbit-editor small { display: block; color: var(--body-quiet-color); margin: 5px 0; }
+.orbit-kicker { font-size: 0.82rem; color: var(--body-quiet-color); margin-top: 0; }
+.orbit-tabs, .orbit-actions, .orbit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.orbit-tabs { margin-bottom: 18px; }
+.orbit-tabs a, .orbit-status { border-radius: 30px; padding: 6px 13px; background: var(--darkened-bg); }
+.orbit-tabs [aria-current], .orbit-status.approved { color: white; background: #6343ce; }
+.orbit-status.published { color: white; background: #137456; }
+.orbit-actions { margin-top: 18px; }
+.orbit-actions .button { padding: 11px 16px; cursor: pointer; font-weight: 600; }
+.orbit-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.orbit-row { border-top: 1px solid var(--hairline-color); padding: 14px 0; }
+.orbit-row > :first-child { flex: 1 1 270px; overflow-wrap: anywhere; }
+.orbit-editor .form-row { padding: 14px 0; border-bottom: 1px solid var(--hairline-color); }
+.orbit-editor label { font-weight: 600; }
+.orbit-editor .form-row > :is(textarea, select, input:not([type=checkbox],[type=radio],[type=hidden])) { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; padding: 10px; min-height: 42px; height: auto; }
+.orbit-editor details { margin-top: 12px; }
+.orbit-editor summary { cursor: pointer; }
+.orbit-diff { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.orbit-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 6px 0; }
+.orbit-comparison { border-top: 1px solid var(--hairline-color); padding: 12px 8px; }
+.orbit-comparison.changed { background: var(--darkened-bg); border-left: 3px solid #8d75ed; }
+.orbit-comparison b { font-size: .81rem; color: var(--body-quiet-color); }

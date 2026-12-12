@@ -1,0 +1,11 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'learning/editor.css' %}">{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Редактор</a> ›
+  <a href="{% url 'admin:learning_contentdraft_changelist' %}{% if topic %}?topic={{ topic.pk }}{% endif %}">Комплект темы</a>
+  {% if topic %} › {{ topic.title }}{% endif %}
+</div>
+{% endblock %}
+{% block content %}<div class="orbit-editor">{% block workspace %}{% endblock %}</div>{% endblock %}

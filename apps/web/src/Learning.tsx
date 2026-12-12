@@ -1203,6 +1203,7 @@ function HistoryList({ history }: { history: Result[] }) {
               {result.title}
               <small>
                 {t[result.mode]} · {t.date(result.finishedAt)}
+                {result.originalScore !== undefined && ' · ' + t.correctedKey}
               </small>
             </span>
             <span className="lr-count">{t.scoreOf(result.score, result.maxScore)}</span>
@@ -1251,6 +1252,11 @@ function Breakdown({ result }: { result: Result }) {
           <strong>{t.seconds(result.seconds)}</strong>
         </div>
       </section>
+      {result.originalScore !== undefined && (
+        <div className="notice">
+          <span>{t.correctedResult(t.scoreOf(result.originalScore, result.maxScore))}</span>
+        </div>
+      )}
       <div className="lr-line lr-analysis">
         <h2>{t.breakdown}</h2>
         <Choices active={mistakes} className="lr-toggle">
@@ -1284,6 +1290,9 @@ function Breakdown({ result }: { result: Result }) {
             </summary>
             <div>
               <QuestionBody question={item} />
+              {item.originalScore !== undefined && (
+                <p className="subtle">{t.correctedItem(t.scoreOf(item.originalScore, item.maxScore))}</p>
+              )}
               <div className="lr-result-answer">
                 <strong>{t.yourAnswer}</strong>
                 <Rich text={answerText(item, item.answer)} />

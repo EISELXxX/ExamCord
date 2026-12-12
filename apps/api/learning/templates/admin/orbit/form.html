@@ -1,0 +1,31 @@
+{% extends "admin/orbit/base.html" %}
+{% load static %}
+{% block extrahead %}{{ block.super }}
+{% if kind == "question" %}
+<link rel="stylesheet" href="{% static 'learning/question.css' %}">
+<script src="{% static 'learning/question.js' %}" defer></script>
+{% endif %}
+{% endblock %}
+{% block workspace %}
+<form method="post" class="orbit-box">
+  <p class="orbit-kicker">{{ topic.title }} · Базовая версия {{ base }}{% if draft %} · {{ draft.get_status_display }}{% endif %}</p>
+  <p>Сохранение меняет только черновик. После правки его нужно проверить заново.</p>
+  {% csrf_token %}{{ form.ticket }}{{ form.non_field_errors }}
+  {% for field in form.visible_fields %}
+    <div class="form-row">
+      {{ field.errors }}
+      {% if field.field.widget.input_type == 'checkbox' %}{{ field }} {{ field.label_tag }}
+      {% else %}{{ field.label_tag }}{{ field }}{% endif %}
+      {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+      {% if field.name == "source_refs" %}<details><summary>Формат ссылки на источник</summary>
+        <pre>[{"rights":"licensed","reference":"Документ, стр. 4","permission":"Номер разрешения"}]</pre>
+        Разрешены собственные материалы, открытая лицензия (open) или явное разрешение (licensed).
+      </details>{% endif %}
+    </div>
+  {% endfor %}
+  <div class="orbit-actions">
+    <button class="button default">Сохранить черновик</button>
+    <a href="{% url 'admin:learning_contentdraft_changelist' %}?topic={{ topic.pk }}">К комплекту</a>
+  </div>
+</form>
+{% endblock %}

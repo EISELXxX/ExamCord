@@ -13,6 +13,10 @@ export const ru = {
   test: 'Тест',
   exam: 'Пробный экзамен',
   results: 'Результаты',
+  correctedKey: 'Исправлен ключ',
+  correctedResult: (score: string) =>
+    `Первоначальный результат — ${score}. Баллы пересчитаны после исправления ключа. Твои ответы сохранены.`,
+  correctedItem: (score: string) => `Исправлен ключ ответа. До пересчёта — ${score}.`,
   stats: 'Статистика',
   openLesson: 'Открыть конспект',
   back: 'Назад',

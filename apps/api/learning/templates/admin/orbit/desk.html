@@ -1,0 +1,53 @@
+{% extends "admin/orbit/base.html" %}
+{% block workspace %}
+{% if topic %}
+<nav class="orbit-tabs" aria-label="Темы">
+  {% for row in topics %}<a href="?topic={{ row.pk }}" {% if row.pk == topic.pk %}aria-current="page"{% endif %}>{{ row.title }}</a>{% endfor %}
+</nav>
+<section class="orbit-box">
+  <p class="orbit-kicker">{{ topic.subject }} · RU · {% if topic.published %}В каталоге · v{{ topic.version }}{% else %}Пока вне каталога{% endif %}</p>
+  <h2>{{ topic.title }}</h2>
+  <div class="orbit-actions">
+    <a class="button" href="{% url 'admin:orbit_write' topic.pk 'topic' topic.pk %}">Конспект</a>
+    <a class="button" href="{% url 'admin:orbit_write' topic.pk 'flashcard' 0 %}">+ Карточка</a>
+    <a class="button" href="{% url 'admin:orbit_write' topic.pk 'question' 0 %}">+ Задание</a>
+  </div>
+</section>
+<section class="orbit-box">
+  <h2>Ближайший выпуск · {{ pending|length }}</h2>
+  <p>Проверьте все материалы темы. Отложенные черновики останутся в редакторе.</p>
+  {% for row in pending %}
+    <div class="orbit-row">
+      <div><strong>{{ row.get_entity_type_display }} · {{ row.label|truncatechars:80 }}</strong>
+      <small>{{ row.get_operation_display }} · v{{ row.base_version }} → черновик {{ row.draft_revision }}</small></div>
+      <span class="orbit-status {{ row.status }}">{{ row.get_status_display }}</span>
+      <a href="{% url 'admin:orbit_edit' row.pk %}">Изменить</a>
+      <a href="{% url 'admin:orbit_review' row.pk %}">Сверить →</a>
+    </div>
+  {% empty %}<p>Нет новых правок. Начните с конспекта или откройте материал ниже.</p>{% endfor %}
+  {% if pending %}
+    <form class="orbit-actions" method="post" action="{% url 'admin:orbit_publish' topic.pk %}">
+      {% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}">
+      <button class="button default" {% if not ready %}disabled{% endif %}>Опубликовать комплект</button>
+      {% if not ready %}<span>Остались непроверенные материалы</span>{% endif %}
+    </form>
+  {% endif %}
+</section>
+{% if drafts %}<section class="orbit-box">
+  <h2>Все материалы темы</h2>
+  {% for row in drafts %}
+    <div class="orbit-row">
+      <div>{{ row.get_entity_type_display }} · {{ row.label|truncatechars:80 }}<small>{{ row.namespace }} / {{ row.external_id }}</small></div>
+      <span class="orbit-status {{ row.status }}">{{ row.get_status_display }}</span>
+      <a href="{% url 'admin:orbit_edit' row.pk %}">Открыть →</a>
+    </div>
+  {% endfor %}
+</section>{% endif %}
+{% if releases %}<section class="orbit-box"><h2>Последние выпуски</h2>
+  {% for release in releases %}<div class="orbit-row">
+    <a href="{% url 'admin:learning_publication_change' release.pk %}">Выпуск № {{ release.pk }} · {{ release.created_at|date:"d.m.Y H:i" }}</a>
+    <span>{{ release.curriculum }} · {{ release.locale|upper }}</span>
+  </div>{% endfor %}
+</section>{% endif %}
+{% else %}<p>Нет тем с навыками в действующей программе.</p>{% endif %}
+{% endblock %}

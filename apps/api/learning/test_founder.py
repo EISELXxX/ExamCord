@@ -21,6 +21,7 @@ class FounderTests(TestCase):
 
     @override_settings(FULL_EXAM_ENABLED=True)
     def test_switch_preserves_track_and_isolates_materials_and_progress(self):
+        self.enterContext(models._publication_writes())
         owner, token = models.Founder.issue("Owner")
         topic = models.Topic.objects.get(code="logic")
         topic.published, topic.body = True, "Sample"

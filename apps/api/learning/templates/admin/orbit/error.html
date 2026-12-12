@@ -1,0 +1,8 @@
+{% extends "admin/orbit/base.html" %}
+{% block workspace %}
+<section class="orbit-box" role="alert">
+{% for error in errors %}<p>{{ error }}</p>{% endfor %}
+<p>Изменения не применены. Вернитесь к списку и откройте актуальную версию.</p>
+<a href="{% url 'admin:learning_contentdraft_changelist' %}">К черновикам →</a>
+</section>
+{% endblock %}

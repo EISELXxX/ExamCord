@@ -1,9 +1,11 @@
 import hashlib
 import secrets
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import RegexValidator
 from django.db import models, transaction
 from django.forms.models import model_to_dict
@@ -150,7 +152,53 @@ class LocalSetup(models.Model):
     owner = models.ForeignKey(AUTH_USER, null=True, on_delete=models.SET_NULL)
 
 
-class ContentRevision(models.Model):
+_writing = ContextVar("publication_write", default=False)
+
+
+@contextmanager
+def _publication_writes():
+    """Narrow write capability for the transactional publisher."""
+    token = _writing.set(True)
+    try:
+        yield
+    finally:
+        _writing.reset(token)
+
+
+class ProtectedQuerySet(models.QuerySet):
+    def update(self, *args, **kwargs):
+        raise PermissionDenied("Материалы изменяются только через выпуск.")
+
+    bulk_update = bulk_create = delete = update
+
+
+class ProtectedRecord(models.Model):
+    objects = ProtectedQuerySet.as_manager()
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not _writing.get():
+            raise PermissionDenied("Изменения доступны только в редакторе черновиков.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionDenied("Удаление истории запрещено.")
+
+
+class ImmutableRecord(ProtectedRecord):
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PermissionDenied("История доступна только для чтения.")
+        kwargs["force_insert"] = True
+        return super().save(*args, **kwargs)
+
+
+class ContentRevision(ImmutableRecord):
     model = models.CharField(max_length=40)
     object_id = models.PositiveBigIntegerField()
     version = models.PositiveIntegerField()
@@ -161,10 +209,15 @@ class ContentRevision(models.Model):
     locale = models.CharField(max_length=10, null=True)
 
     class Meta:
+        verbose_name = "редакция"
+        verbose_name_plural = "История редакций"
         constraints = [models.UniqueConstraint(fields=("model", "object_id", "version"), name="one_revision")]
 
+    def __str__(self):
+        return f"{self.model} #{self.object_id} · v{self.version}"
 
-class Content(models.Model):
+
+class Content(ProtectedRecord):
     published = models.BooleanField("Опубликовано", default=False)
     version = models.PositiveIntegerField("Редакция", default=0, editable=False)
 
@@ -173,15 +226,27 @@ class Content(models.Model):
 
     @transaction.atomic
     def save(self, *args, **kwargs):
-        self.full_clean()
+        if not _writing.get():
+            raise PermissionDenied("Сначала подготовьте черновик.")
         if self.pk:
             current = type(self).objects.select_for_update().get(pk=self.pk)
             if current.version != self.version:
                 raise ValidationError("Изменения уже сохранены в другой сессии. Откройте свежую редакцию.")
+            fields = kwargs.get("update_fields")
+            if fields is not None:
+                if not fields:
+                    return
+                for field in self._meta.concrete_fields:
+                    if field.name not in fields and field.attname not in fields:
+                        setattr(self, field.attname, getattr(current, field.attname))
+            if model_to_dict(current) == model_to_dict(self) and getattr(current, "legacy", None) == getattr(self, "legacy", None):
+                return
+        self.full_clean()
         self.version += 1
         if kwargs.get("update_fields"):
             kwargs["update_fields"] = set(kwargs["update_fields"]) | {"version"}
         super().save(*args, **kwargs)
+        self.refresh_from_db()
         topic = self if isinstance(self, Topic) else self.topic
         ContentRevision.objects.create(model=self._meta.model_name, object_id=self.pk,
                                        version=self.version, data=model_to_dict(self),
@@ -400,7 +465,15 @@ class Schedule(models.Model):
         constraints = [models.UniqueConstraint(fields=("user", "card"), name="one_schedule")]
 
 
+class AttemptQuerySet(models.QuerySet):
+    def update(self, *args, **kwargs):
+        raise PermissionDenied("Изменение снимков попыток запрещено.")
+
+    bulk_update = bulk_create = delete = update
+
+
 class Attempt(models.Model):
+    objects = AttemptQuerySet.as_manager()
     user = models.ForeignKey(AUTH_USER, on_delete=models.CASCADE)
     subject = models.ForeignKey(Subject, on_delete=models.PROTECT)
     topic = models.ForeignKey(Topic, on_delete=models.PROTECT, null=True)
@@ -413,8 +486,109 @@ class Attempt(models.Model):
     deadline = models.DateTimeField(null=True)
     finished_at = models.DateTimeField(null=True)
 
+    def delete(self, *args, **kwargs):
+        raise PermissionDenied("Удаление истории попыток запрещено.")
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        if self.pk:
+            current = Attempt.objects.select_for_update().get(pk=self.pk)
+            if current.finished_at or any(getattr(current, k) != getattr(self, k) for k in (
+                "questions", "user_id", "subject_id", "topic_id", "mode", "title", "blueprint", "started_at", "deadline",
+            )):
+                raise PermissionDenied("Снимок попытки доступен только для чтения.")
+        return super().save(*args, **kwargs)
+
     class Meta:
         ordering = ["-started_at", "-pk"]
         indexes = [models.Index(fields=["user", "subject", "-started_at", "-id"], name="attempt_subject_recent")]
         constraints = [models.UniqueConstraint(fields=("user",), condition=models.Q(finished_at=None),
                                                 name="one_active_attempt")]
+
+
+class ContentDraft(ProtectedRecord):
+    KINDS = (("topic", "Конспект"), ("flashcard", "Карточка"), ("question", "Задание"))
+    OPERATIONS = (("edit", "Редактура"), ("replace", "Новое знание"), ("key", "Исправление ключа"))
+    STATES = (("draft", "Черновик"), ("approved", "Проверено"), ("published", "Опубликовано"),
+              ("withdrawn", "Отложено"))
+    namespace = models.SlugField(max_length=80)
+    entity_type = models.CharField(max_length=16, choices=KINDS)
+    external_id = models.CharField(max_length=160)
+    locale = models.CharField(max_length=10, default="ru")
+    topic = models.ForeignKey(Topic, on_delete=models.PROTECT, related_name="drafts")
+    curriculum = models.ForeignKey(CurriculumVersion, on_delete=models.PROTECT)
+    live_id = models.PositiveBigIntegerField(null=True)
+    base_version = models.PositiveIntegerField()
+    draft_revision = models.PositiveIntegerField(default=1)
+    payload = models.JSONField()
+    source_refs = models.JSONField(default=list)
+    operation = models.CharField(max_length=12, choices=OPERATIONS, default="edit")
+    reason = models.TextField(blank=True)
+    payload_hash = models.CharField(max_length=64)
+    status = models.CharField(max_length=12, choices=STATES, default="draft")
+    approved_hash = models.CharField(max_length=64, blank=True)
+    approved_by = models.ForeignKey(AUTH_USER, null=True, on_delete=models.PROTECT, related_name="+")
+    approved_at = models.DateTimeField(null=True)
+    edited_by = models.ForeignKey(AUTH_USER, on_delete=models.PROTECT, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "черновик"
+        verbose_name_plural = "Черновики и публикация"
+        constraints = [
+            models.UniqueConstraint(fields=("namespace", "entity_type", "external_id", "locale"),
+                                    name="one_import_identity"),
+            models.UniqueConstraint(fields=("entity_type", "live_id"), name="one_live_identity"),
+        ]
+
+    def __str__(self):
+        return f"{self.get_entity_type_display()} · {self.external_id}"
+
+
+class Publication(ImmutableRecord):
+    topic = models.ForeignKey(Topic, on_delete=models.PROTECT)
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT)
+    curriculum = models.ForeignKey(CurriculumVersion, on_delete=models.PROTECT)
+    locale = models.CharField(max_length=10)
+    author = models.ForeignKey(AUTH_USER, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "выпуск"
+        verbose_name_plural = "Выпуски"
+
+    def __str__(self):
+        return f"Выпуск {self.pk} · {self.topic}"
+
+
+class PublicationItem(ImmutableRecord):
+    publication = models.ForeignKey(Publication, on_delete=models.PROTECT, related_name="items")
+    draft = models.ForeignKey(ContentDraft, on_delete=models.PROTECT)
+    draft_revision = models.PositiveIntegerField()
+    base_version = models.PositiveIntegerField()
+    revision = models.ForeignKey(ContentRevision, on_delete=models.PROTECT, related_name="+")
+    archived_revision = models.ForeignKey(ContentRevision, null=True, on_delete=models.PROTECT, related_name="+")
+    operation = models.CharField(max_length=12, choices=ContentDraft.OPERATIONS)
+    reason = models.TextField(blank=True)
+    source_refs = models.JSONField()
+    approved_hash = models.CharField(max_length=64)
+    approved_by = models.ForeignKey(AUTH_USER, on_delete=models.PROTECT)
+    approved_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("draft", "draft_revision"), name="one_draft_release")]
+
+
+class ResultCorrection(ImmutableRecord):
+    attempt = models.ForeignKey(Attempt, on_delete=models.PROTECT, related_name="corrections")
+    item = models.ForeignKey(PublicationItem, on_delete=models.PROTECT)
+    original_score = models.PositiveSmallIntegerField()
+    previous_score = models.PositiveSmallIntegerField()
+    adjusted_score = models.PositiveSmallIntegerField()
+    item_score = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "исправление результата"
+        verbose_name_plural = "Исправления результатов"
+        constraints = [models.UniqueConstraint(fields=("attempt", "item"), name="one_adjustment_per_key")]

@@ -21,6 +21,7 @@ from rest_framework import serializers
 
 from . import assessment as exam
 from .access import COURSE, CourseAccess
+from .corrections import finalize
 from .models import Attempt, BetaAccess, Flashcard, Review, Schedule, TopicState
 
 
@@ -79,7 +80,7 @@ def active(scope):
     attempts = scope.attempts()
     attempt = attempts.filter(finished_at=None).first()
     if attempt and attempt.deadline and attempt.deadline <= timezone.now():
-        attempts.filter(pk=attempt.pk, finished_at=None).update(finished_at=attempt.deadline)
+        finalize(attempt, attempt.deadline)
         return None
     return attempt
 
@@ -95,7 +96,7 @@ def state_for(request):
         return {"user": profile, "topics": [], "history": [], "active": None, "level": None,
                 "due": [], "reviewed": [], "read": [], "saved": [], "examReady": False}
     current = active(scope)
-    history = list(scope.attempts().filter(finished_at__isnull=False))
+    history = list(scope.attempts().filter(finished_at__isnull=False).prefetch_related("corrections__item__revision"))
     topics = scope.topics().annotate(
         quiz_count=Count("questions", filter=Q(questions__published=True, questions__mode="quiz")),
         test_count=Count("questions", filter=Q(questions__published=True, questions__mode="test")),
@@ -362,8 +363,4 @@ def answer(request, data):
 @post
 def finish(request, data):
     a = lookup(request.course.attempts(), data, "attemptId")
-    if not a.finished_at:
-        now = timezone.now()
-        a.finished_at = min(now, a.deadline) if a.deadline else now
-        a.save(update_fields=["finished_at"])
-    return exam.result(a)
+    return exam.result(finalize(a, timezone.now()))

@@ -37,6 +37,7 @@ export type Result = {
   topicId: number | null
   title: string
   finishedAt: string
+  originalScore?: number
   score: number
   maxScore: number
   seconds: number
@@ -44,6 +45,7 @@ export type Result = {
     answer: string[]
     correct: string[]
     explanation: string
+    originalScore?: number
     score: number
     maxScore: number
   })[]

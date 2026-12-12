@@ -66,14 +66,26 @@ def play(attempt):
 
 
 def result(attempt):
+    corrections = {}
+    for correction in attempt.corrections.all():
+        qid = correction.item.revision.object_id
+        if qid not in corrections or corrections[qid].pk < correction.pk:
+            corrections[qid] = correction
     items = []
+    original = 0
     for q in attempt.questions:
         answer = attempt.answers.get(str(q["id"]), [])
+        score = points(q["kind"], q["correct"], answer)
+        original += score
         items.append({
             **public(q), **feedback(q), "answer": answer, "maxScore": max_points(q["kind"]),
-            "score": points(q["kind"], q["correct"], answer),
+            "score": score,
         })
+        fix = corrections.get(q["id"])
+        if fix:
+            items[-1].update(**feedback(fix.item.revision.data), score=fix.item_score, originalScore=score)
     return {
+        **({"originalScore": original} if corrections else {}),
         "id": attempt.pk, "subject": attempt.subject_id, "title": attempt.title, "mode": attempt.mode,
         "topicId": attempt.topic_id, "finishedAt": attempt.finished_at,
         "seconds": max(0, int((attempt.finished_at - attempt.started_at).total_seconds())),
