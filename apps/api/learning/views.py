@@ -2,6 +2,7 @@ import json
 from datetime import UTC, timedelta
 from functools import wraps
 
+from django.conf import settings
 from django.contrib import auth
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
@@ -19,22 +20,14 @@ from fsrs import Card, Rating, Scheduler
 from rest_framework import serializers
 
 from . import assessment as exam
-from .models import Attempt, BetaAccess, Flashcard, Review, Schedule, Topic, TopicState
+from .access import CourseAccess
+from .models import Attempt, BetaAccess, Flashcard, Review, Schedule, TopicState
 
 
 class Problem(Exception):
     def __init__(self, code="invalid", status=400):
         self.code = code
         self.status = status
-
-
-def track_for(user):
-    if not user or not user.is_authenticated:
-        return None
-    beta = getattr(user, "beta_access", None)
-    if beta:
-        return beta.track
-    return "infomat" if user.has_usable_password() else None
 
 
 def post(func=None, *, anonymous=False, course=True):
@@ -48,9 +41,6 @@ def post(func=None, *, anonymous=False, course=True):
         try:
             if not anonymous and not request.user.is_authenticated:
                 raise Problem("auth", 401)
-            # All existing lesson, card and assessment records belong to informatics.
-            if not anonymous and course and track_for(request.user) != "infomat":
-                raise Problem("forbidden", 403)
             if request.content_type != "application/json":
                 raise Problem()
             payload = json.loads(request.body)
@@ -58,7 +48,11 @@ def post(func=None, *, anonymous=False, course=True):
                 raise Problem()
             with transaction.atomic():
                 if request.user.is_authenticated:
-                    User.objects.select_for_update().get(pk=request.user.pk)
+                    request.user = User.objects.select_for_update().get(pk=request.user.pk)
+                if not anonymous and course:
+                    scope = request.course = CourseAccess.for_user(request.user)
+                    if not scope.grant or payload.get("subject", scope.subject) != scope.subject:
+                        raise Problem("forbidden", 403)
                 return JsonResponse(func(request, payload))
         except Problem as e:
             return JsonResponse({"error": e.code}, status=e.status)
@@ -81,49 +75,49 @@ def lookup(query, data, field):
     return obj
 
 
-def active(user):
-    if not user:
-        return None
-    attempt = user.attempt_set.filter(finished_at=None).first()
+def active(scope):
+    attempts = scope.attempts()
+    attempt = attempts.filter(finished_at=None).first()
     if attempt and attempt.deadline and attempt.deadline <= timezone.now():
-        user.attempt_set.filter(pk=attempt.pk, finished_at=None).update(finished_at=attempt.deadline)
+        attempts.filter(pk=attempt.pk, finished_at=None).update(finished_at=attempt.deadline)
         return None
     return attempt
 
 
 def state_for(request):
     user = request.user if request.user.is_authenticated else None
-    track = track_for(user)
+    scope = CourseAccess.for_user(user)
     profile = {"id": user.pk, "email": user.email, "name": user.first_name, "staff": user.is_staff,
-               "beta": hasattr(user, "beta_access"), "track": track} if user and track else None
-    if track != "infomat":
+               "beta": hasattr(user, "beta_access"), "track": scope.track, "course": scope.public()} if user else None
+    if not scope.grant:
         return {"user": profile, "topics": [], "history": [], "active": None, "level": None,
                 "due": [], "reviewed": [], "read": [], "saved": [], "examReady": False}
-    current = active(user)
-    history = list(user.attempt_set.filter(finished_at__isnull=False)) if user else []
-    topics = Topic.objects.filter(published=True).annotate(
+    current = active(scope)
+    history = list(scope.attempts().filter(finished_at__isnull=False))
+    topics = scope.topics().annotate(
         quiz_count=Count("questions", filter=Q(questions__published=True, questions__mode="quiz")),
         test_count=Count("questions", filter=Q(questions__published=True, questions__mode="test")),
     ).prefetch_related(Prefetch("cards", queryset=Flashcard.objects.filter(published=True).order_by("pk")))
     topics = [{
-        "id": t.pk, "section": t.section, "title": t.title, "description": t.description,
+        "id": t.pk, "code": t.code, "subject": t.subject_id, "section": t.section,
+        "title": t.title, "description": t.description,
         "body": t.body, "quizCount": t.quiz_count, "testCount": t.test_count,
         "cards": [{"id": c.pk, "front": c.front, "back": c.back} for c in t.cards.all()],
     } for t in topics.order_by("position", "pk")]
-    tracked = list(user.topicstate_set.filter(topic__published=True)) if user else []
-    cards = [c["id"] for t in topics for c in t["cards"]] if user else []
-    schedule = dict(user.schedule_set.values_list("card_id", "due")) if user else {}
+    tracked = list(user.topicstate_set.filter(topic__in=scope.topics()))
+    cards = [c["id"] for t in topics for c in t["cards"]]
+    schedule = dict(user.schedule_set.filter(card__in=scope.cards()).values_list("card_id", "due"))
     now = timezone.now()
     return {
         "user": profile,
         "topics": topics, "history": [exam.result(a) for a in history],
         "active": exam.play(current) if current else None,
-        "level": exam.level(history),
+        "level": exam.level(history) if settings.FULL_EXAM_ENABLED else None,
         "due": sorted([c for c in cards if schedule.get(c, now) <= now], key=lambda c: schedule.get(c, now)),
         "reviewed": [c for c in cards if c in schedule],
         "read": [s.topic_id for s in tracked if s.read],
         "saved": [s.topic_id for s in tracked if s.saved],
-        "examReady": exam.ready(exam.exam_pool()),
+        "examReady": settings.FULL_EXAM_ENABLED and exam.ready(scope, exam.exam_pool(scope)),
     }
 
 
@@ -228,19 +222,19 @@ def profile(request, data):
     return state_for(request)
 
 
-def topic_for(data):
-    return lookup(Topic.objects.filter(published=True), data, "topicId")
+def topic_for(request, data):
+    return lookup(request.course.topics(), data, "topicId")
 
 
 @post
 def read(request, data):
-    TopicState.objects.update_or_create(user=request.user, topic=topic_for(data), defaults={"read": True})
+    TopicState.objects.update_or_create(user=request.user, topic=topic_for(request, data), defaults={"read": True})
     return state_for(request)
 
 
 @post
 def bookmark(request, data):
-    row, _ = TopicState.objects.get_or_create(user=request.user, topic=topic_for(data))
+    row, _ = TopicState.objects.get_or_create(user=request.user, topic=topic_for(request, data))
     row.saved = not row.saved
     row.save(update_fields=["saved"])
     return state_for(request)
@@ -250,7 +244,7 @@ def bookmark(request, data):
 def review(request, data):
     if data.get("ownerId", request.user.pk) != request.user.pk:
         raise Problem("auth", 403)
-    card = lookup(Flashcard.objects.filter(published=True, topic__published=True), data, "cardId")
+    card = lookup(request.course.cards(), data, "cardId")
     event, rating = data.get("eventId"), data.get("rating")
     if not isinstance(event, str) or not 1 <= len(event) <= 128 or type(rating) is not int or not 1 <= rating <= 4:
         raise Problem()
@@ -284,25 +278,31 @@ def start(request, data):
     if mode not in ("quiz", "test", "exam"):
         raise Problem()
     user = request.user
-    topic = None if mode == "exam" else topic_for(data)
-    existing = active(user)
+    topic = None if mode == "exam" else topic_for(request, data)
+    existing = active(request.course)
     if existing:
         if existing.mode == mode and existing.topic_id == (topic.pk if topic else None):
             return exam.play(existing)
         raise Problem("conflict", 409)
+    # Preserve the legacy global one-active-attempt invariant without exposing its content.
+    if user.attempt_set.filter(finished_at=None).exists():
+        raise Problem("conflict", 409)
     deadline = None
     if mode == "exam":
-        questions, error = exam.exam_questions(user, timezone.now())
+        if not settings.FULL_EXAM_ENABLED:
+            raise Problem("empty", 409)
+        questions, error = exam.exam_questions(request.course, timezone.now())
         if error:
             raise Problem(error, 409)
-        title = "Информатика"
+        title = request.course.grant.subject.title
         deadline = timezone.now() + timedelta(minutes=exam.AssessmentBlueprint.minutes)
     else:
         questions = exam.practice_questions(topic, mode)
         if not questions:
             raise Problem("empty", 409)
         title = topic.title
-    return exam.play(Attempt.objects.create(user=user, mode=mode, title=title, topic=topic,
+    return exam.play(Attempt.objects.create(user=user, subject_id=request.course.subject,
+                                            mode=mode, title=title, topic=topic,
                                             questions=questions, deadline=deadline))
 
 
@@ -322,7 +322,7 @@ def validate_answer(q, values, quiz):
 
 @post
 def answer(request, data):
-    a = lookup(request.user.attempt_set, data, "attemptId")
+    a = lookup(request.course.attempts(), data, "attemptId")
     if a.finished_at or (a.deadline and a.deadline <= timezone.now()):
         raise Problem("expired", 409)
     qid = identifier(data, "questionId")
@@ -345,7 +345,7 @@ def answer(request, data):
 
 @post
 def finish(request, data):
-    a = lookup(request.user.attempt_set, data, "attemptId")
+    a = lookup(request.course.attempts(), data, "attemptId")
     if not a.finished_at:
         now = timezone.now()
         a.finished_at = min(now, a.deadline) if a.deadline else now

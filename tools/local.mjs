@@ -195,7 +195,13 @@ async function main(command) {
     preparePrivateDirectory()
     return maintenance(env)
   }
-  if (!['start', 'stop', 'db', 'status', 'backup', 'editor'].includes(command)) throw Error('Неизвестная команда Orbit.')
+  const localCommands = new Map([
+    ['editor', 'appoint_editor'],
+    ['access', 'course_access'],
+    ['curriculum', 'check_curriculum'],
+  ])
+  if (!['start', 'stop', 'db', 'status', 'backup'].includes(command) && !localCommands.has(command))
+    throw Error('Неизвестная команда Orbit.')
   const state = listeners(command === 'stop')
   if (command === 'status') {
     console.log('PostgreSQL: ' + state.db + ' · Django: ' + state.api + (state.api === 'on' ? ' · ' + site : ''))
@@ -211,11 +217,11 @@ async function main(command) {
     throw Error('Порт занят другим процессом. Не удалось подтвердить принадлежность этому проекту.')
   }
   if (!existsSync(python)) throw Error('Подготовьте apps/api/.venv с зависимостями API.')
-  if (command === 'backup' || command === 'editor') {
+  if (command === 'backup' || localCommands.has(command)) {
     if (state.db !== 'on' || !existsSync(secretsFile)) throw Error('Сначала запустите локальную базу Orbit.')
     const keys = prepareSecrets()
     if (command === 'backup') return maintenance({ ...env, PGPASSWORD: keys.app })
-    console.log(run(python, [manage, 'appoint_editor', ...args], { env: applicationEnv(keys), cwd: api }))
+    console.log(run(python, [manage, localCommands.get(command), ...args], { env: applicationEnv(keys), cwd: api }))
     return
   }
   const appEnv = database(prepareSecrets(), state.db === 'on')

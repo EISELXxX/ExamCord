@@ -15,11 +15,33 @@ describe('track isolation', () => {
     }
     expect(scopedState(stale)).toEqual(blank)
     for (const track of ['law_history', 'chem_bio', 'geo_bio', 'infomat'] as const) {
-      const user = { id: 1, name: 'Test', email: '', beta: true, staff: false, track }
-      expect(scopedState({ ...stale, user })).toEqual({ ...(track === 'infomat' ? stale : blank), user })
+      const user = { id: 1, name: 'Test', email: '', beta: true, staff: false, track, course: null }
+      expect(scopedState({ ...stale, user })).toEqual({ ...blank, user })
       expect(t.tracks[track].full).toContain(t.tracks[track].second)
       expect(t.tracks[track].full.includes(t.subject)).toBe(track === 'infomat')
     }
+  })
+  it('requires a current subject grant even with an assigned pair', () => {
+    const course = { subject: 'informatics', expiresAt: null } as const
+    const user = {
+      id: 1,
+      name: 'Test',
+      email: '',
+      beta: true,
+      staff: false,
+      track: 'infomat',
+      course,
+    } as const
+    const current = { ...blank, user, topics: [{ id: 1, subject: 'informatics' } as Topic] }
+    expect(scopedState(current)).toEqual(current)
+    for (const expiresAt of ['2000-01-01T00:00:00Z', 'invalid']) {
+      const closed = scopedState({ ...current, user: { ...user, course: { ...course, expiresAt } } })
+      expect(closed.topics).toEqual([])
+      expect(closed.user?.course).toBeNull()
+    }
+    expect(scopedState({ ...current, user: { ...user, track: 'geo_bio' } }).topics).toEqual([])
+    expect(scopedState({ ...current, user: { ...user, track: null } }).topics).toEqual([])
+    expect(scopedState({ ...current, topics: [{ id: 2, subject: 'biology' } as Topic] }).topics).toEqual([])
   })
 })
 describe('empty account', () => {

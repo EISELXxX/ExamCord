@@ -4,12 +4,41 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models, transaction
 from django.forms.models import model_to_dict
 from django.utils import timezone
 
 
 AUTH_USER = settings.AUTH_USER_MODEL
+
+
+class Subject(models.Model):
+    code = models.SlugField("Код", primary_key=True)
+    title = models.CharField("Название", max_length=100)
+    available = models.BooleanField("Курс открыт", default=False)
+
+    def __str__(self):
+        return self.title
+
+
+class CurriculumVersion(models.Model):
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT, related_name="curricula")
+    code = models.SlugField()
+    source_url = models.URLField(max_length=500)
+    source_hash = models.CharField(max_length=64, validators=[RegexValidator(r"^[0-9a-f]{64}$")])
+    status = models.CharField(max_length=12, default="draft",
+                              choices=[("draft", "Черновик"), ("active", "Действует"), ("archived", "Архив")])
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("subject", "code"), name="unique_program_code"),
+            models.UniqueConstraint(fields=("subject",), condition=models.Q(status="active"),
+                                    name="one_active_program"),
+        ]
+
+    def __str__(self):
+        return f"{self.subject} · {self.code}"
 
 
 class BetaAccess(models.Model):
@@ -37,7 +66,10 @@ class BetaAccess(models.Model):
             raise ValueError("Invalid beta profile")
         user = User.objects.create_user(username="beta-" + uuid.uuid4().hex, first_name=name.strip())
         access = cls(user=user, track=track)
-        return access, access.rotate()
+        code = access.rotate()
+        from .access import grant_beta_course
+        grant_beta_course(access)
+        return access, code
 
     @transaction.atomic
     def rotate(self):
@@ -48,6 +80,31 @@ class BetaAccess(models.Model):
         self.digest = self.fingerprint(code)
         self.save()
         return code
+
+
+class StudentTrack(models.Model):
+    """Email accounts only. BetaAccess remains authoritative for beta accounts."""
+    user = models.OneToOneField(AUTH_USER, on_delete=models.CASCADE, related_name="student_track")
+    track = models.CharField(max_length=20, choices=BetaAccess.TRACKS)
+
+
+class SubjectAccess(models.Model):
+    user = models.ForeignKey(AUTH_USER, on_delete=models.CASCADE, related_name="subject_access")
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT)
+    source = models.CharField(max_length=16, choices=[
+        ("legacy", "До C1"), ("beta", "Бета-ID"), ("invite", "Приглашение"),
+    ])
+    status = models.CharField(max_length=12, default="active",
+                              choices=[("active", "Действует"), ("revoked", "Отозвано")])
+    starts_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("user", "subject"), name="one_subject_grant"),
+            models.CheckConstraint(condition=models.Q(expires_at__isnull=True) |
+                                   models.Q(expires_at__gt=models.F("starts_at")), name="valid_grant_interval"),
+        ]
 
 
 MODES = [("quiz", "Квиз"), ("test", "Тест"), ("exam", "Экзамен")]
@@ -68,6 +125,9 @@ class ContentRevision(models.Model):
     version = models.PositiveIntegerField()
     data = models.JSONField()
     created_at = models.DateTimeField(default=timezone.now)
+    # A pre-C1 snapshot has no attested program or locale.
+    curriculum = models.ForeignKey(CurriculumVersion, on_delete=models.PROTECT, null=True)
+    locale = models.CharField(max_length=10, null=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("model", "object_id", "version"), name="one_revision")]
@@ -91,31 +151,118 @@ class Content(models.Model):
         if kwargs.get("update_fields"):
             kwargs["update_fields"] = set(kwargs["update_fields"]) | {"version"}
         super().save(*args, **kwargs)
+        topic = self if isinstance(self, Topic) else self.topic
         ContentRevision.objects.create(model=self._meta.model_name, object_id=self.pk,
-                                       version=self.version, data=model_to_dict(self))
+                                       version=self.version, data=model_to_dict(self),
+                                       curriculum_id=topic.program_id(), locale="ru")
 
 
 class Topic(Content):
+    subject = models.ForeignKey(Subject, verbose_name="Предмет", on_delete=models.PROTECT)
+    code = models.SlugField("Стабильный код", max_length=80)
+    legacy = models.BooleanField(default=False, editable=False)
     title = models.CharField("Название", max_length=190)
     section = models.CharField("Раздел", max_length=160)
     position = models.PositiveIntegerField("Порядок", default=0)
     description = models.TextField("Краткое описание", blank=True)
     body = models.TextField("Конспект, Markdown", blank=True)
 
+    def program_id(self):
+        if not self.pk:
+            return None
+        return self.units.filter(version__subject_id=self.subject_id, version__status="active").values_list(
+            "version_id", flat=True).first()
+
     def clean(self):
+        if self.legacy and self._state.adding:
+            raise ValidationError("Признак прежней темы устанавливает только миграция.")
+        if self.pk and not Topic.objects.filter(pk=self.pk, code=self.code, subject_id=self.subject_id,
+                                                legacy=self.legacy).exists():
+            raise ValidationError("Нельзя менять предмет или стабильный код темы.")
         if self.published and not self.body.strip():
             raise ValidationError({"body": "Заполните конспект перед публикацией."})
+        if self.published and not self.legacy:
+            if not self.program_id() or not self.skills.filter(subject_id=self.subject_id).exists():
+                raise ValidationError({"published": "Для публикации нужны действующая программа и навыки темы."})
 
     def __str__(self):
         return self.title
 
     class Meta:
         ordering = ["position", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=("subject", "code"), name="unique_topic_code"),
+            models.CheckConstraint(condition=~models.Q(code=""), name="nonempty_topic_code"),
+        ]
         verbose_name = "тема"
-        verbose_name_plural = "Темы информатики"
+        verbose_name_plural = "Темы"
 
 
-class Flashcard(Content):
+class CurriculumUnit(models.Model):
+    version = models.ForeignKey(CurriculumVersion, on_delete=models.PROTECT, related_name="units")
+    official_code = models.CharField(max_length=8)
+    section_code = models.CharField(max_length=8)
+    topic = models.ForeignKey(Topic, on_delete=models.PROTECT, related_name="units")
+    required = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("version", "official_code"), name="one_official_code"),
+            models.UniqueConstraint(fields=("version", "topic"), name="one_program_topic"),
+        ]
+
+    def clean(self):
+        if self.topic_id and self.version_id and self.topic.subject_id != self.version.subject_id:
+            raise ValidationError("Предмет темы отличается от предмета программы.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class Skill(models.Model):
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT)
+    code = models.SlugField(max_length=80)
+    topic = models.ForeignKey(Topic, on_delete=models.PROTECT, related_name="skills")
+    title = models.CharField(max_length=160)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("subject", "code"), name="unique_skill_code")]
+
+    def clean(self):
+        if self.topic_id and self.topic.subject_id != self.subject_id:
+            raise ValidationError("Предмет навыка отличается от предмета темы.")
+        if self.pk and not Skill.objects.filter(pk=self.pk, topic_id=self.topic_id, code=self.code,
+                                                subject_id=self.subject_id).exists():
+            raise ValidationError("Нельзя менять привязку существующего навыка.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.title
+
+
+class LearningItem(Content):
+    # Legacy rows and incomplete drafts may have no known skill.
+    skill = models.ForeignKey(Skill, verbose_name="Навык", on_delete=models.PROTECT, null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+    def clean(self):
+        if not self.topic_id:
+            return
+        if self.skill_id:
+            if not Skill.objects.filter(pk=self.skill_id, topic_id=self.topic_id,
+                                        subject_id=models.F("topic__subject_id")).exists():
+                raise ValidationError({"skill": "Выберите навык этой темы."})
+        elif self.published and not Topic.objects.filter(pk=self.topic_id, legacy=True).exists():
+            raise ValidationError({"skill": "Для публикации выберите навык темы."})
+
+
+class Flashcard(LearningItem):
     topic = models.ForeignKey(Topic, verbose_name="Тема", related_name="cards", on_delete=models.PROTECT)
     front = models.TextField("Вопрос")
     back = models.TextField("Ответ")
@@ -132,7 +279,7 @@ def new_family():
     return uuid.uuid4().hex
 
 
-class Question(Content):
+class Question(LearningItem):
     topic = models.ForeignKey(Topic, verbose_name="Тема", related_name="questions", on_delete=models.PROTECT)
     mode = models.CharField("Назначение", max_length=12, choices=MODES, default="quiz")
     kind = models.CharField("Тип", max_length=12, choices=KINDS, default="single")
@@ -150,6 +297,7 @@ class Question(Content):
     explanation = models.TextField("Объяснение")
 
     def clean(self):
+        super().clean()
         errors = {}
         options = self.options
         if not (isinstance(options, list) and 2 <= len(options) <= 12 and all(
@@ -223,6 +371,7 @@ class Schedule(models.Model):
 
 class Attempt(models.Model):
     user = models.ForeignKey(AUTH_USER, on_delete=models.CASCADE)
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT)
     topic = models.ForeignKey(Topic, on_delete=models.PROTECT, null=True)
     mode = models.CharField(max_length=12, choices=MODES)
     title = models.CharField(max_length=220)
@@ -235,5 +384,6 @@ class Attempt(models.Model):
 
     class Meta:
         ordering = ["-started_at", "-pk"]
+        indexes = [models.Index(fields=["user", "subject", "-started_at", "-id"], name="attempt_subject_recent")]
         constraints = [models.UniqueConstraint(fields=("user",), condition=models.Q(finished_at=None),
                                                 name="one_active_attempt")]

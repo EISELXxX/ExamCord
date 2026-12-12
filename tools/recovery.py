@@ -216,9 +216,24 @@ def verify(name):
                 raise RuntimeError("Таблицы, счётчики или индексы расходятся с оригиналом.")
             stats = {k: v[0] for k, v in restored["tables"].items() if k == "auth_user" or k.startswith("learning_")}
         manage(env, "check")
-        # Old backups may legitimately predate the current migration set.
-        # Always compare the restored data before any migration rehearsal.
+        # Restore fidelity is checked above, with the original schema. Rehearse pending
+        # migrations only on this temporary cluster, never on the source database.
+        manage(env, "migrate", "--noinput")
         manage(env, "migrate", "--check", "--noinput")
+        if "learning_subject" not in restored["tables"]:
+            manage(env, "check_curriculum")
+            with connect(env) as db:
+                upgraded = fingerprint(db)["tables"]
+            for table in ("auth_user", "learning_betaaccess", "learning_topicstate",
+                          "learning_review", "learning_schedule", "learning_localsetup"):
+                if upgraded[table] != restored["tables"][table]:
+                    raise RuntimeError(f"Миграция изменила прежние данные {table}.")
+            for table in ("learning_attempt", "learning_contentrevision", "learning_question", "learning_flashcard"):
+                if upgraded[table][0] != restored["tables"][table][0]:
+                    raise RuntimeError(f"Изменилось число записей {table}.")
+            if upgraded["learning_topic"][0] != restored["tables"]["learning_topic"][0] + 13:
+                raise RuntimeError("Число тем после перехода на C1 не совпало.")
+            print("PASS · переход C0 → C1 на копии, кабинеты, пары и прогресс сверены.")
     print(f"PASS · {name} · {len(restored['tables'])} таблиц, {len(restored['sequences'])} счётчиков, "
           f"индексы и SHA-256 совпали. Восстановление и сверка за {time.monotonic()-start:.1f} с.")
     print("Временный кластер удалён. Количество записей", stats)

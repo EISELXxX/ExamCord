@@ -52,13 +52,14 @@ const menu = [
 const softTheme = window.matchMedia('(prefers-color-scheme:dark)')
 const offlineKey = 'orbit:offline'
 const scopeKey = 'orbit:account-scope'
-const accountScope = (s: State) => (s.user ? s.user.id + ':' + s.user.track : 'guest')
+const accountScope = (s: State) =>
+  s.user ? [s.user.id, s.user.track, s.user.course?.subject || 'closed'].join(':') : 'guest'
 const cacheFlag = 'orbit-cache'
 const lastTheme = (localStorage.getItem('orbit-theme') || 'system') as Preference
 const cached = () => readLocal<{ expires: number; state: State } | null>(offlineKey, null)
 
 function saveOffline(data: State) {
-  if (!data.user || !readLocal(cacheFlag, false)) {
+  if (!data.user?.course || !readLocal(cacheFlag, false)) {
     localStorage.removeItem(offlineKey)
     return
   }
@@ -71,7 +72,9 @@ function saveOffline(data: State) {
     saved: data.saved,
     user: data.user ? { ...data.user, staff: false, email: '' } : null,
   }
-  storeLocal(offlineKey, { expires: Date.now() + 7 * 86400000, state: snapshot })
+  const expires = Date.now() + 7 * 86400000
+  const until = data.user.course.expiresAt
+  storeLocal(offlineKey, { expires: until ? Math.min(expires, Date.parse(until)) : expires, state: snapshot })
 }
 
 function App() {
@@ -113,8 +116,8 @@ function App() {
     ++tick.current
     const old = snapshot.current
     if (
-      old.user?.track === 'infomat' &&
-      s.user?.track === 'infomat' &&
+      old.user?.course &&
+      s.user?.course &&
       s.user?.id === old.user.id &&
       (old.read.length < s.read.length ||
         s.reviewed.length > old.reviewed.length ||
@@ -162,11 +165,34 @@ function App() {
         setState(safe)
         snapshot.current = safe
       }
-      if (c && (c.expires <= Date.now() || !readLocal(scopeKey, ''))) localStorage.removeItem(offlineKey)
+      if (c && (c.expires <= Date.now() || !c.state?.user?.course || !readLocal(scopeKey, '')))
+        localStorage.removeItem(offlineKey)
     } finally {
       wait(false)
     }
   }, [update])
+  useEffect(() => {
+    const until = state.user?.course?.expiresAt
+    let handle = 0
+    const closeCourse = () => {
+      const user = snapshot.current.user
+      if (!user?.course) return
+      update({ ...blank, user: { ...user, course: null } })
+      void refresh()
+    }
+    const checkExpiry = () => {
+      if (!until) return
+      const remaining = Date.parse(until) - Date.now()
+      if (remaining <= 0) closeCourse()
+      else handle = window.setTimeout(checkExpiry, Math.min(remaining, 86400000))
+    }
+    checkExpiry()
+    window.addEventListener('orbit:access-denied', closeCourse)
+    return () => {
+      clearTimeout(handle)
+      window.removeEventListener('orbit:access-denied', closeCourse)
+    }
+  }, [state.user?.course?.expiresAt, update, refresh])
   useEffect(() => {
     setGoal(readLocal<Goal | null>(appKey(state) + 'goal', null))
   }, [state.user?.id])
@@ -242,7 +268,7 @@ function App() {
   const login = useCallback(() => open('auth'), [])
   const shared = { state, update, refresh, toast, login }
   const track = state.user?.track
-  const course = track === 'infomat'
+  const course = !!state.user?.course
   const editGoal = () => open('goal'),
     directions = () => open('directions')
   const screen = { ...shared, goal, editGoal, directions }
@@ -386,10 +412,10 @@ function App() {
                 <button
                   className="direction"
                   aria-expanded={modal === 'directions'}
-                  onClick={track ? directions : login}
+                  onClick={track ? directions : state.user ? () => navigate('/profile') : login}
                 >
                   <GraduationCap size={19} />
-                  {track ? t.tracks[track].short : t.signIn}
+                  {track ? t.tracks[track].short : state.user ? t.profile : t.signIn}
                   {track && <ChevronDown size={15} />}
                 </button>
               )}
@@ -495,7 +521,7 @@ function App() {
           close={close}
         />
       )}
-      {modal === 'directions' && track && <Directions track={track} close={close} />}
+      {modal === 'directions' && track && <Directions track={track} course={course} close={close} />}
       {modal === 'install' && (
         <Dialog title={t.installTitle} close={close}>
           <p className="subtle">{t.installDesc}</p>

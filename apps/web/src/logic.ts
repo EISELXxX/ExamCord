@@ -42,6 +42,7 @@ export function streak(dates: string[], today = new Date()) {
 export const fmt = (date: Date, o: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' }) =>
   date.toLocaleDateString('ru-RU', o)
 export function readLocal<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback
   try {
     const value = localStorage.getItem(key)
     return value ? JSON.parse(value) : fallback

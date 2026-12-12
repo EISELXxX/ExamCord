@@ -1,5 +1,7 @@
 export type Topic = {
   id: number
+  code: string
+  subject: string
   title: string
   section: string
   description: string
@@ -19,6 +21,7 @@ export type Question = {
 }
 export type Play = {
   id: number
+  subject: string
   mode: Mode
   topicId: number | null
   title: string
@@ -29,6 +32,7 @@ export type Play = {
 }
 export type Result = {
   id: number
+  subject: string
   mode: Mode
   topicId: number | null
   title: string
@@ -45,8 +49,17 @@ export type Result = {
   })[]
 }
 export type Track = 'infomat' | 'law_history' | 'chem_bio' | 'geo_bio'
+type Profile = {
+  id: number
+  email: string
+  name: string
+  staff: boolean
+  beta: boolean
+  track: Track | null
+  course: { subject: string; expiresAt: string | null } | null
+}
 export type State = {
-  user: null | { id: number; email: string; name: string; staff: boolean; beta: boolean; track: Track }
+  user: Profile | null
   topics: Topic[]
   history: Result[]
   due: number[]
@@ -77,8 +90,18 @@ export type PageProps = {
   toast: (s: string) => void
 }
 export function scopedState(data: State): State {
-  if (data.user?.track === 'infomat') return data
-  return { ...blank, user: data.user }
+  const user = data.user
+  const course = user?.course
+  if (
+    user?.track === 'infomat' &&
+    course?.subject === 'informatics' &&
+    (course.expiresAt === null || Date.parse(course.expiresAt) > Date.now()) &&
+    data.topics.every((t) => t.subject === course.subject) &&
+    data.history.every((a) => a.subject === course.subject) &&
+    (!data.active || data.active.subject === course.subject)
+  )
+    return data
+  return { ...blank, user: user ? { ...user, course: null } : null }
 }
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
@@ -98,6 +121,9 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
     throw Error('offline')
   })
   const response = await data.json().catch(() => null)
+  if ((data.status === 401 || data.status === 403) && !path.startsWith('auth/')) {
+    window.dispatchEvent(new Event('orbit:access-denied'))
+  }
   if (!data.ok || !response) throw Error(response?.error || (data.status === 403 ? 'forbidden' : 'server'))
   return response
 }

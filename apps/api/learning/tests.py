@@ -8,7 +8,8 @@ from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from .models import Attempt, BetaAccess, ContentRevision, Flashcard, LocalSetup, Question, Review, Topic
+from .models import (Attempt, BetaAccess, ContentRevision, CurriculumVersion, Flashcard, LocalSetup,
+                     Question, Review, Topic)
 from .assessment import points, level
 
 
@@ -109,18 +110,110 @@ class EndpointTests(TestCase):
         return r.json()
 
     def register(self, email="tester@example.test"):
-        return self.post("auth/register", name="Тестер", email=email, password="X4!trial_password")
+        user = self.post("auth/register", name="Тестер", email=email, password="X4!trial_password")["user"]
+        call_command("course_access", user_id=user["id"], action="grant", subject="informatics",
+                     track="infomat", apply=True, stdout=StringIO())
+        return self.get()
+
+    def test_uninvited_registration_and_profile_cannot_claim_a_course(self):
+        data = self.post("auth/register", name="Новичок", email="newcomer@example.test",
+                         password="X4!trial_password", track="infomat", subject="informatics")
+        self.assertIsNone(data["user"]["track"])
+        self.assertIsNone(data["user"]["course"])
+        self.assertEqual(data["topics"], [])
+        self.post("read", 403, topicId=self.topic.pk)
+        self.post("attempts/start", 403, mode="exam")
+        self.post("profile", name="Тест", track="infomat", course={"subject": "informatics"})
+        self.assertIsNone(self.get()["user"]["track"])
+        self.post("auth/logout")
+        login = self.post("auth/login", email="newcomer@example.test", password="X4!trial_password")
+        self.assertIsNone(login["user"]["course"])
+        self.assertEqual(login["topics"], [])
+
+    def test_closed_grants_return_no_activity_and_deny_all_actions(self):
+        access, token = BetaAccess.issue("Tester", "infomat")
+        card = self.card()
+        q = self.question()
+        opened = self.post("auth/beta", code=token)
+        self.assertEqual(opened["user"]["course"]["subject"], "informatics")
+        attempt = self.post("attempts/start", mode="quiz", topicId=self.topic.pk)
+        self.post("bookmark", topicId=self.topic.pk)
+        now = timezone.now()
+        for status, start, end in [
+            ("active", -2, -1), ("active", 1, 2), ("revoked", -1, 2),
+        ]:
+            access.user.subject_access.update(status=status, starts_at=now + timedelta(days=start),
+                                            expires_at=now + timedelta(days=end))
+            state = self.get()
+            self.assertEqual(state["user"]["track"], "infomat")
+            self.assertIsNone(state["user"]["course"])
+            self.assertIsNone(state["active"])
+            for field in ("topics", "history", "read", "saved", "reviewed", "due"):
+                self.assertEqual(state[field], [])
+            self.post("read", 403, topicId=self.topic.pk)
+            self.post("bookmark", 403, topicId=self.topic.pk)
+            self.post("review", 403, cardId=card.pk, eventId="x", rating=3)
+            self.post("attempts/start", 403, mode="exam")
+            self.post("attempts/answer", 403, attemptId=attempt["id"], questionId=q.pk, answer=["A"])
+            self.post("attempts/finish", 403, attemptId=attempt["id"])
+        self.assertEqual(Attempt.objects.get().answers, {})
+        self.assertIsNone(Attempt.objects.get().finished_at)
+        self.assertFalse(Review.objects.exists())
+        self.assertEqual(access.user.topicstate_set.get().saved, True)
+
+    def test_cross_subject_ids_and_history_are_outside_the_granted_scope(self):
+        access, token = BetaAccess.issue("Tester", "infomat")
+        user = access.user
+        other = Topic.objects.create(subject_id="biology", code="foreign", title="Foreign",
+                                     section="Foreign", body="Private")
+        program = CurriculumVersion.objects.create(subject_id="biology", code="fixture", status="active",
+                                                   source_hash="a" * 64, source_url="https://example.test")
+        program.units.create(topic=other, official_code="01", section_code="01")
+        other.skills.create(subject_id="biology", code="test", title="Other")
+        other.published = True
+        other.save()
+        card = self.card(other)
+        q = self.question(topic=other)
+        user.topicstate_set.create(topic=other, read=True, saved=True)
+        user.schedule_set.create(card=card, due=timezone.now(), state={})
+        user.attempt_set.create(subject_id="biology", mode="exam", title="Foreign",
+                                finished_at=timezone.now(), questions=[])
+        other_play = user.attempt_set.create(subject_id="biology", topic=other, title="Foreign",
+                                             mode="quiz", questions=[])
+        state = self.post("auth/beta", code=token)
+        self.assertEqual([t["id"] for t in state["topics"]], [self.topic.pk])
+        self.assertEqual(state["topics"][0]["subject"], "informatics")
+        for key in ("due", "reviewed", "history", "read", "saved"):
+            self.assertEqual(state[key], [])
+        self.assertIsNone(state["active"])
+        self.post("read", 404, topicId=other.pk)
+        self.post("bookmark", 404, topicId=other.pk)
+        self.post("review", 404, cardId=card.pk, eventId="x", rating=2)
+        self.post("attempts/start", 404, mode="quiz", topicId=other.pk)
+        self.post("attempts/answer", 404, attemptId=other_play.pk, questionId=q.pk, answer=["A"])
+        self.post("attempts/finish", 404, attemptId=other_play.pk)
+        self.post("attempts/start", 403, mode="exam", subject="biology")
+        self.question()
+        self.post("attempts/start", 409, mode="quiz", topicId=self.topic.pk)
 
     def setUp(self):
-        self.topic = Topic.objects.create(title="Fixture", section="Testing", body="T", published=True)
+        self.topic = Topic.objects.get(subject_id="informatics", code="number-systems")
+        self.topic.body, self.topic.published = "T", True
+        self.topic.save()
+
+    def card(self, topic=None):
+        topic = topic or self.topic
+        return Flashcard.objects.create(topic=topic, skill=topic.skills.first(), front="Q", back="A", published=True)
 
     def question(self, **changes):
-        data = dict(topic=self.topic, text="Fixture", options=[{"id": s, "text": s} for s in "ABCD"],
+        topic = changes.get("topic", self.topic)
+        data = dict(topic=topic, skill=topic.skills.first(), text="Fixture", options=[{"id": s, "text": s} for s in "ABCD"],
                     correct=["A"], explanation="Test explanation", published=True)
         return Question.objects.create(**(data | changes))
 
     def test_empty_install_and_csrf(self):
-        self.topic.delete()
+        self.topic.published = False
+        self.topic.save()
         c = Client(enforce_csrf_checks=True)
         response = c.get("/api/v1/state/")
         self.assertIn("csrftoken", response.cookies)
@@ -147,7 +240,7 @@ class EndpointTests(TestCase):
         self.assertEqual(self.post("profile", name="Имя")["user"]["name"], "Имя")
 
     def test_non_owner_and_drafts(self):
-        draft = Topic.objects.create(title="Hidden", section="Testing", body="hidden")
+        draft = Topic.objects.get(subject_id="informatics", code="logic")
         self.question(topic=draft)
         self.question(published=False)
         self.assertEqual(self.get()["topics"], [])
@@ -215,7 +308,7 @@ class EndpointTests(TestCase):
     def test_track_hides_existing_progress_and_denies_direct_actions(self):
         from .models import BetaAccess
         access, token = BetaAccess.issue("Test", "infomat")
-        card = Flashcard.objects.create(topic=self.topic, front="Private", back="A", published=True)
+        card = self.card()
         q = self.question()
         self.post("auth/beta", code=token)
         self.post("read", topicId=self.topic.pk)
@@ -247,7 +340,7 @@ class EndpointTests(TestCase):
         self.assertEqual(self.post("auth/logout")["topics"], [])
 
     def test_review_idempotency_read_bookmark(self):
-        c = Flashcard.objects.create(topic=self.topic, front="Q", back="A", published=True)
+        c = self.card()
         self.assertEqual(self.register()["due"], [c.pk])
         self.assertEqual(self.post("bookmark", topicId=self.topic.pk)["saved"], [self.topic.pk])
         self.assertEqual(self.post("read", topicId=self.topic.pk)["read"], [self.topic.pk])
@@ -258,7 +351,7 @@ class EndpointTests(TestCase):
         self.assertEqual(self.post("bookmark", topicId=self.topic.pk)["saved"], [])
 
     def test_offline_review_cannot_cross_accounts(self):
-        c = Flashcard.objects.create(topic=self.topic, front="Q", back="A", published=True)
+        c = self.card()
         owner_id = self.register()["user"]["id"]
         self.post("auth/logout")
         self.register("student@example.test")
@@ -300,6 +393,7 @@ class EndpointTests(TestCase):
         self.post("attempts/answer", 409, **d, answer=["A", "D"])
         self.assertEqual(self.get()["history"][0]["score"], 1)
 
+    @override_settings(FULL_EXAM_ENABLED=True)
     def test_exam_ready_requires_four_disjoint_forms(self):
         self.register()
         for form in range(4):
@@ -368,7 +462,7 @@ class EndpointTests(TestCase):
         self.assertEqual(ContentRevision.objects.filter(model="topic").count(), 2)
 
     def test_late_offline_events_replayed_in_time_order(self):
-        c = Flashcard.objects.create(topic=self.topic, front="Question", back="Reply", published=True)
+        c = self.card()
         self.register()
         first = timezone.now() - timedelta(days=2)
         second = first + timedelta(days=1)

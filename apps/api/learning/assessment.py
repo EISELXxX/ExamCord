@@ -8,7 +8,7 @@ from threading import Lock
 from django.core.cache import cache
 from django.utils import timezone
 
-from .models import Question, Topic
+from .models import Question
 
 RNG = random.SystemRandom()
 _SOLVER_LOCK = Lock()
@@ -57,7 +57,7 @@ def snapshot(q, fresh):
 
 def play(attempt):
     return {
-        "id": attempt.pk, "title": attempt.title, "mode": attempt.mode,
+        "id": attempt.pk, "subject": attempt.subject_id, "title": attempt.title, "mode": attempt.mode,
         "topicId": attempt.topic_id, "deadline": attempt.deadline,
         "questions": [public(q) for q in attempt.questions], "answers": attempt.answers,
         "feedback": {str(q["id"]): feedback(q) for q in attempt.questions
@@ -74,7 +74,7 @@ def result(attempt):
             "score": points(q["kind"], q["correct"], answer),
         })
     return {
-        "id": attempt.pk, "title": attempt.title, "mode": attempt.mode,
+        "id": attempt.pk, "subject": attempt.subject_id, "title": attempt.title, "mode": attempt.mode,
         "topicId": attempt.topic_id, "finishedAt": attempt.finished_at,
         "seconds": max(0, int((attempt.finished_at - attempt.started_at).total_seconds())),
         "score": sum(x["score"] for x in items), "maxScore": sum(x["maxScore"] for x in items),
@@ -164,28 +164,28 @@ def _solve(questions, sections, forms, previous=(), prefer_new=None):
         return [q for q, x in first.items() if z3.is_true(solution.eval(x))]
 
 
-def exam_pool():
-    return list(Question.objects.filter(published=True, topic__published=True, mode="exam")
+def exam_pool(scope):
+    return list(Question.objects.filter(published=True, topic__in=scope.topics(), mode="exam")
                 .select_related("topic").order_by("id"))
 
 
-def ready(pool):
+def ready(scope, pool):
     if len(pool) < 160:
         return False
-    sections = set(Topic.objects.filter(published=True).values_list("section", flat=True))
+    sections = set(scope.topics().values_list("section", flat=True))
     signature = [(q.pk, q.version, q.kind, q.context, q.difficulty, q.family, q.topic.section) for q in pool]
     key = "ready_" + hashlib.sha256(repr((sorted(sections), signature)).encode()).hexdigest()
     return cache.get_or_set(key, lambda: bool(_solve(pool, sections, 4)), timeout=300)
 
 
-def exam_questions(user, now):
-    past = list(user.attempt_set.filter(mode="exam"))
+def exam_questions(scope, now):
+    past = list(scope.attempts().filter(mode="exam"))
     if past and past[0].started_at + timedelta(days=7) > now:
         return [], "cooldown"
-    pool = exam_pool()
-    if not ready(pool):
+    pool = exam_pool(scope)
+    if not ready(scope, pool):
         return [], "empty"
-    sections = set(Topic.objects.filter(published=True).values_list("section", flat=True))
+    sections = set(scope.topics().values_list("section", flat=True))
     last_seen = {}
     context_seen = {}
     previous = []

@@ -104,7 +104,7 @@ export function GoalDialog({
   )
 }
 
-export function Directions({ close, track }: { close: () => void; track: Track }) {
+export function Directions({ close, track, course }: { close: () => void; track: Track; course: boolean }) {
   const active = t.tracks[track]
   return (
     <Dialog title={t.myDir} close={close}>
@@ -119,7 +119,9 @@ export function Directions({ close, track }: { close: () => void; track: Track }
       {[active.subject, active.second].map((text, i) => (
         <div key={text} className="pair dir-row">
           {text}
-          <span className="soon">{track === 'infomat' && i === 0 ? t.available : t.soon}</span>
+          <span className="soon">
+            {track === 'infomat' && i === 0 ? (course ? t.available : t.closed) : t.soon}
+          </span>
         </div>
       ))}
     </Dialog>
@@ -338,7 +340,7 @@ export function Profile(
           <div className="pair track-pref">
             <GraduationCap />
             <span>{t.direction}</span>
-            <strong>{t.tracks[user.track].full}</strong>
+            <strong>{user.track ? t.tracks[user.track].full : t.waiting}</strong>
           </div>
         )}
         <button className="pair" onClick={p.editGoal}>
@@ -404,12 +406,20 @@ export function Profile(
           <b>{user?.beta ? t.beta : t.free}</b>
           {user && (
             <Link className="text-link" to="/learn">
-              {user.track === 'infomat' ? t.subject : t.subjects}
+              {user.course ? t.subject : t.subjects}
             </Link>
           )}
         </div>
         <div className="subtle">
-          {!user ? t.signInTrack : user.track === 'infomat' ? t.freeHint : t.preparingHint}
+          {!user
+            ? t.signInTrack
+            : !user.track
+              ? t.inviteHint
+              : user.course
+                ? t.freeHint
+                : user.track === 'infomat'
+                  ? t.closedHint
+                  : t.preparingHint}
         </div>
       </section>
       {user && (

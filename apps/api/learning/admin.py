@@ -35,9 +35,12 @@ class ContentAdmin(admin.ModelAdmin):
 
 @admin.register(Topic)
 class TopicAdmin(ContentAdmin):
-    list_display = ("title", "section", "position", "published", "version")
-    list_filter = ("published", "section")
-    search_fields = ("title", "body")
+    list_display = ("title", "subject", "code", "section", "published", "version")
+    list_filter = ("subject", "published", "section")
+    search_fields = ("code", "title", "body")
+
+    def get_readonly_fields(self, request, obj=None):
+        return self.readonly_fields + (("code", "subject") if obj else ())
 
 
 @admin.register(Flashcard)

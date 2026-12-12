@@ -79,7 +79,10 @@ function WeekPanel({ state }: { state: State }) {
   }
   const today = new Date(),
     days = week(moveDay(today, 7 * offset))
-  const active = activity(state, readLocal<string[]>(appKey(state) + 'activity', []))
+  const active = activity(
+    state,
+    state.user?.course ? readLocal<string[]>(appKey(state) + 'activity', []) : [],
+  )
   const n = days.filter((day) => active.includes(dateKey(day))).length
   return (
     <section className="panel week">
@@ -161,7 +164,7 @@ function Resume({ state }: { state: State }) {
   ) : null
 }
 
-function UpcomingSubjects({ track }: { track: Track }) {
+function UpcomingSubjects({ track, course = false }: { track: Track; course?: boolean }) {
   const current = t.tracks[track]
   const icons = {
     infomat: [CodeXml, SquareRadical],
@@ -172,7 +175,7 @@ function UpcomingSubjects({ track }: { track: Track }) {
   return (
     <>
       {[current.subject, current.second].map((title, i) => {
-        if (track === 'infomat' && i === 0) return null
+        if (course && i === 0) return null
         const Icon = icons[i]
         return (
           <div className="subject" key={title}>
@@ -182,7 +185,7 @@ function UpcomingSubjects({ track }: { track: Track }) {
             <strong>{title}</strong>
             <span className="soon">
               <LockKeyhole />
-              {t.soon}
+              {track === 'infomat' && i === 0 ? t.closed : t.soon}
             </span>
           </div>
         )
@@ -191,7 +194,16 @@ function UpcomingSubjects({ track }: { track: Track }) {
   )
 }
 
-export function TrackPending({ track, path, login }: { track?: Track; path: string; login: () => void }) {
+export function TrackPending({
+  track,
+  path,
+  login,
+}: {
+  track?: Track | null
+  path: string
+  login: () => void
+}) {
+  if (track === null) return <Empty icon={<LockKeyhole />} title={t.waiting} subtitle={t.inviteHint} />
   if (!track)
     return (
       <Empty icon={<LockKeyhole />} title={t.subjects} subtitle={t.signInTrack}>
@@ -202,7 +214,8 @@ export function TrackPending({ track, path, login }: { track?: Track; path: stri
     )
   const exam = path === '/exam' || path.startsWith('/play/exam')
   const stats = path === '/stats' || path.startsWith('/results')
-  const hint = exam ? t.preparingExam : stats ? t.preparingStats : t.preparingHint
+  const hint =
+    track === 'infomat' ? t.closedHint : exam ? t.preparingExam : stats ? t.preparingStats : t.preparingHint
   return (
     <div className="page-flow">
       <div className="panel exam-main">
@@ -291,7 +304,7 @@ export function Home(p: ScreenProps) {
               </button>
             )}
           </div>
-          {track === 'infomat' && (
+          {state.user?.course && (
             <Link className="subject first" to="/learn">
               <span className="tile">
                 <CodeXml />
@@ -308,7 +321,12 @@ export function Home(p: ScreenProps) {
             </Link>
           )}
           {track ? (
-            <UpcomingSubjects track={track} />
+            <UpcomingSubjects track={track} course={!!state.user?.course} />
+          ) : state.user ? (
+            <div className="guest-track">
+              <LockKeyhole />
+              <p className="subtle">{t.inviteHint}</p>
+            </div>
           ) : (
             <div className="guest-track">
               <span className="tile">
@@ -490,9 +508,7 @@ export function Exam(p: PageProps) {
           <button
             className="btn primary"
             disabled={!state.examReady || !!state.active}
-            onClick={() =>
-              state.user ? navigate('/play/exam', { state: { startExam: true } }) : p.login()
-            }
+            onClick={() => (state.user ? navigate('/play/exam', { state: { startExam: true } }) : p.login())}
           >
             {t.examStart}
             <ArrowRight size={17} />
