@@ -291,16 +291,18 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
   )
 }
 
-type ReviewEvent = { eventId: string; cardId: number; rating: number; at: string }
+type ReviewEvent = { eventId: string; cardId: number; rating: number; at: string; subject?: string }
 const queuePrefix = (uid: number) => 'ent.review.v1.' + uid + '.'
-function queued(uid: number) {
+function queued(uid: number, subject: string) {
   const events: ReviewEvent[] = []
   try {
     const prefix = queuePrefix(uid)
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(prefix)) continue
       const value = localStorage.getItem(key)
-      if (value) events.push(JSON.parse(value) as ReviewEvent)
+      if (!value) continue
+      const item = JSON.parse(value) as ReviewEvent
+      if ((item.subject ?? 'informatics') === subject) events.push(item)
     }
   } catch {
     /* Browser storage can be unavailable in a private tab. */
@@ -310,12 +312,13 @@ function queued(uid: number) {
 
 export function ReviewSync({ state, refresh, toast }: PageProps) {
   const uid = state.user?.id
+  const subject = state.user?.course?.subject
   const callbacks = useRef({ refresh, toast })
   useEffect(() => {
     callbacks.current = { refresh, toast }
   }, [refresh, toast])
   useEffect(() => {
-    if (uid == null) return
+    if (uid == null || !subject) return
     let cancelled = false
     let running = false
     const sync = async () => {
@@ -323,10 +326,10 @@ export function ReviewSync({ state, refresh, toast }: PageProps) {
       running = true
       let sent = 0
       try {
-        for (const item of queued(uid)) {
+        for (const item of queued(uid, subject)) {
           if (cancelled) break
           try {
-            await post<State>('review/', { ...item, ownerId: uid })
+            await post<State>('review/', { ...item, subject, ownerId: uid })
             localStorage.removeItem(queuePrefix(uid) + item.eventId)
             sent++
           } catch (e) {
@@ -357,7 +360,7 @@ export function ReviewSync({ state, refresh, toast }: PageProps) {
       window.removeEventListener('online', sync)
       window.removeEventListener('focus', sync)
     }
-  }, [uid])
+  }, [uid, subject])
   return null
 }
 
@@ -367,6 +370,7 @@ function Deck({
   cards,
   review,
   owner,
+  subject,
   onDone,
   update,
   toast,
@@ -374,6 +378,7 @@ function Deck({
   cards: CardWithTopic[]
   review: boolean
   owner?: number
+  subject: string
   onDone: () => void
 } & Pick<PageProps, 'update' | 'toast'>) {
   // Freeze the order for this session. Each accepted review changes the server's due list.
@@ -402,13 +407,14 @@ function Deck({
     if (busy || !owner || !review || !back) return
     setBusy(true)
     const event: ReviewEvent = {
+      subject,
       cardId: card.id,
       rating,
       eventId: crypto.randomUUID(),
       at: new Date().toISOString(),
     }
     try {
-      if (!navigator.onLine || queued(owner).length > 0) throw Error('offline')
+      if (!navigator.onLine || queued(owner, subject).length > 0) throw Error('offline')
       update(await post<State>('review/', { ...event, ownerId: owner }))
     } catch (err) {
       if (!(err instanceof Error && err.message === 'offline')) {
@@ -514,7 +520,8 @@ function CardCollection({ topicId, state, toast, update, login }: PageProps & { 
   const [running, setRunning] = useState(false)
   const [finished, setFinished] = useState(false)
   const owner = state.user?.id
-  const pending = new Set(owner ? queued(owner).map((item) => item.cardId) : [])
+  const subject = state.user?.course?.subject ?? ''
+  const pending = new Set(owner ? queued(owner, subject).map((item) => item.cardId) : [])
   const topics = state.topics.filter((v) => topicId === null || topicId === v.id)
   const cards = topics.flatMap((topic) => topic.cards.map((card) => ({ ...card, topic: topic.title })))
   const byId = new Map(cards.map((c) => [c.id, c]))
@@ -550,6 +557,7 @@ function CardCollection({ topicId, state, toast, update, login }: PageProps & { 
       {running ? (
         <Deck
           owner={owner}
+          subject={subject}
           review={!all}
           cards={all ? cards : due}
           toast={toast}

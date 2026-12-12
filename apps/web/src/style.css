@@ -1219,6 +1219,38 @@ dialog::backdrop,
   font-size: 13px;
   font-weight: 650;
 }
+.founder-link {
+  width: 100%;
+  text-align: left;
+}
+.current-subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: min(170px, 24vw);
+}
+.subject-picker {
+  display: grid;
+  gap: 4px;
+}
+.subject-picker button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  padding: 12px 14px;
+  min-height: 46px;
+  border-radius: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+.subject-picker button:hover {
+  background: var(--sub);
+}
+.subject-picker button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .notice {
   background: var(--accent-soft);
   color: var(--accent);

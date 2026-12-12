@@ -59,6 +59,7 @@ export function storeLocal(key: string, value: unknown) {
   }
 }
 export function appKey(state: State) {
-  return 'orbit:' + (state.user?.id ?? 'guest') + ':'
+  const base = 'orbit:' + (state.user?.id ?? 'guest') + ':'
+  return state.user?.founderSubjects ? base + state.user.course?.subject + ':' : base
 }
 export type Goal = { score: number; date: string }

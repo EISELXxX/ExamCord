@@ -20,7 +20,7 @@ from fsrs import Card, Rating, Scheduler
 from rest_framework import serializers
 
 from . import assessment as exam
-from .access import CourseAccess
+from .access import COURSE, CourseAccess
 from .models import Attempt, BetaAccess, Flashcard, Review, Schedule, TopicState
 
 
@@ -89,6 +89,8 @@ def state_for(request):
     scope = CourseAccess.for_user(user)
     profile = {"id": user.pk, "email": user.email, "name": user.first_name, "staff": user.is_staff,
                "beta": hasattr(user, "beta_access"), "track": scope.track, "course": scope.public()} if user else None
+    if scope.founder:
+        profile["founderSubjects"] = [{"code": g.subject_id, "title": g.subject.title} for g in scope.choices]
     if not scope.grant:
         return {"user": profile, "topics": [], "history": [], "active": None, "level": None,
                 "due": [], "reviewed": [], "read": [], "saved": [], "examReady": False}
@@ -108,16 +110,17 @@ def state_for(request):
     cards = [c["id"] for t in topics for c in t["cards"]]
     schedule = dict(user.schedule_set.filter(card__in=scope.cards()).values_list("card_id", "due"))
     now = timezone.now()
+    full_exam = settings.FULL_EXAM_ENABLED and scope.subject == COURSE
     return {
         "user": profile,
         "topics": topics, "history": [exam.result(a) for a in history],
         "active": exam.play(current) if current else None,
-        "level": exam.level(history) if settings.FULL_EXAM_ENABLED else None,
+        "level": exam.level(history) if full_exam else None,
         "due": sorted([c for c in cards if schedule.get(c, now) <= now], key=lambda c: schedule.get(c, now)),
         "reviewed": [c for c in cards if c in schedule],
         "read": [s.topic_id for s in tracked if s.read],
         "saved": [s.topic_id for s in tracked if s.saved],
-        "examReady": settings.FULL_EXAM_ENABLED and exam.ready(scope, exam.exam_pool(scope)),
+        "examReady": full_exam and exam.ready(scope, exam.exam_pool(scope)),
     }
 
 
@@ -222,6 +225,19 @@ def profile(request, data):
     return state_for(request)
 
 
+@post(course=False)
+def select_subject(request, data):
+    scope = CourseAccess.for_user(request.user)
+    if not scope.founder or data.get("ownerId", request.user.pk) != request.user.pk:
+        raise Problem("forbidden", 403)
+    subject = data.get("subject")
+    if not isinstance(subject, str) or not any(g.subject_id == subject for g in scope.choices):
+        raise Problem("empty", 404)
+    scope.founder.selected_id = subject
+    scope.founder.save(update_fields=["selected"])
+    return state_for(request)
+
+
 def topic_for(request, data):
     return lookup(request.course.topics(), data, "topicId")
 
@@ -289,7 +305,7 @@ def start(request, data):
         raise Problem("conflict", 409)
     deadline = None
     if mode == "exam":
-        if not settings.FULL_EXAM_ENABLED:
+        if not settings.FULL_EXAM_ENABLED or request.course.subject != COURSE:
             raise Problem("empty", 409)
         questions, error = exam.exam_questions(request.course, timezone.now())
         if error:

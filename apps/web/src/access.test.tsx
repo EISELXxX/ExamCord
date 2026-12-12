@@ -1,10 +1,43 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
-import { blank, type Track } from './api'
-import { Home, TrackPending } from './Pages'
+import { blank, scopedState, type Track } from './api'
+import { Catalog, Exam, Home, TrackPending } from './Pages'
 
 const noop = () => {}
+it('keeps the primary pair but uses the founder selection across screens', () => {
+  const user = {
+    id: 7,
+    name: 'Test',
+    email: '',
+    beta: true,
+    staff: false,
+    track: 'infomat' as const,
+    course: { subject: 'biology', expiresAt: null },
+    founderSubjects: [
+      { code: 'biology', title: 'Биология' },
+      { code: 'law', title: 'Основы права' },
+    ],
+  }
+  const state = scopedState({ ...blank, user })
+  expect(state.user?.course?.subject).toBe('biology')
+  expect(scopedState({ ...blank, user: { ...user, founderSubjects: [] } }).user?.course).toBeNull()
+  const props = {
+    state,
+    login: noop,
+    update: noop,
+    toast: noop,
+    refresh: async () => {},
+    editGoal: noop,
+    goal: null,
+    directions: noop,
+  }
+  for (const page of [<Home {...props} />, <Catalog {...props} />, <Exam {...props} />]) {
+    const html = renderToStaticMarkup(<MemoryRouter>{page}</MemoryRouter>)
+    expect(html).toContain('Биология')
+    expect(html).not.toMatch(/информатик|Инфомат|40 заданий/i)
+  }
+})
 const screens = (track: Track | null, open = false) => {
   const user = {
     id: 1,

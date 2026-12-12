@@ -15,7 +15,7 @@ import {
   Target,
   X,
 } from 'lucide-react'
-import { type PageProps, type State, type Track, post } from './api'
+import { type PageProps, type State, type Track, post, selectedTitle } from './api'
 import { t } from './ru'
 import { dateKey, fmt, type Goal } from './logic'
 
@@ -100,6 +100,58 @@ export function GoalDialog({
           </button>
         )}
       </form>
+    </Dialog>
+  )
+}
+
+export function SubjectPicker({
+  close,
+  state,
+  select,
+}: {
+  close: () => void
+  state: State
+  select: (next: State) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const current = state.user?.course?.subject
+  async function choose(subject: string) {
+    if (busy) return
+    if (subject === current) return close()
+    setBusy(true)
+    setError('')
+    try {
+      select(await post<State>('subject/', { subject, ownerId: state.user?.id }))
+    } catch {
+      setError(t.subjectUnavailable)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog title={t.subjectsLink} close={close}>
+      <div className="dir-selected">
+        <GraduationCap />
+        <div>
+          <strong>{t.founder}</strong>
+          <small>{t.founderPair}</small>
+        </div>
+      </div>
+      <div className="subject-picker">
+        {state.user?.founderSubjects?.map(({ code, title }) => (
+          <button
+            key={code}
+            aria-pressed={code === current}
+            disabled={busy}
+            onClick={() => void choose(code)}
+          >
+            {title}
+            {code === current ? <Check size={18} /> : <ChevronRight size={16} />}
+          </button>
+        ))}
+      </div>
+      {error && <p role="alert">{error}</p>}
     </Dialog>
   )
 }
@@ -310,7 +362,9 @@ export function Profile(
           <span className="avatar big">{(user?.name || t.guest).slice(0, 1).toUpperCase()}</span>
           <div>
             <h2>{user?.name || t.guest}</h2>
-            <small>{user?.beta ? t.beta : user?.email || t.loginHint}</small>
+            <small>
+              {user?.founderSubjects ? t.founder : user?.beta ? t.beta : user?.email || t.loginHint}
+            </small>
           </div>
           {user ? (
             <button className="btn" onClick={() => edit(!editing)}>
@@ -403,23 +457,25 @@ export function Profile(
       <section className="panel inset">
         <h2>{t.plan}</h2>
         <div className="pair">
-          <b>{user?.beta ? t.beta : t.free}</b>
+          <b>{user?.founderSubjects ? t.founder : user?.beta ? t.beta : t.free}</b>
           {user && (
             <Link className="text-link" to="/learn">
-              {user.course ? t.subject : t.subjects}
+              {user.course ? selectedTitle(p.state) || t.subject : t.subjects}
             </Link>
           )}
         </div>
         <div className="subtle">
-          {!user
-            ? t.signInTrack
-            : !user.track
-              ? t.inviteHint
-              : user.course
-                ? t.freeHint
-                : user.track === 'infomat'
-                  ? t.closedHint
-                  : t.preparingHint}
+          {user?.founderSubjects
+            ? t.founderHint
+            : !user
+              ? t.signInTrack
+              : !user.track
+                ? t.inviteHint
+                : user.course
+                  ? t.freeHint
+                  : user.track === 'infomat'
+                    ? t.closedHint
+                    : t.preparingHint}
         </div>
       </section>
       {user && (

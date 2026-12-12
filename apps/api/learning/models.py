@@ -18,6 +18,16 @@ class Subject(models.Model):
     title = models.CharField("Название", max_length=100)
     available = models.BooleanField("Курс открыт", default=False)
 
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        adding = self._state.adding
+        super().save(*args, **kwargs)
+        if adding:
+            founder = Founder.objects.select_related("beta").first()
+            if founder:
+                SubjectAccess.objects.get_or_create(user_id=founder.beta.user_id, subject=self,
+                                                    defaults={"source": "beta"})
+
     def __str__(self):
         return self.title
 
@@ -80,6 +90,27 @@ class BetaAccess(models.Model):
         self.digest = self.fingerprint(code)
         self.save()
         return code
+
+
+class Founder(models.Model):
+    """One locally provisioned learning account. No staff or auth administration rights."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    beta = models.OneToOneField(BetaAccess, on_delete=models.PROTECT)
+    selected = models.ForeignKey(Subject, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="one_founder")]
+
+    @classmethod
+    @transaction.atomic
+    def issue(cls, name):
+        beta, code = BetaAccess.issue(name, "infomat")
+        owner = cls.objects.create(beta=beta, selected_id="informatics")
+        SubjectAccess.objects.bulk_create([
+            SubjectAccess(user=beta.user, subject_id=key, source="beta")
+            for key in Subject.objects.exclude(pk=owner.selected_id).values_list("pk", flat=True)
+        ])
+        return owner, code
 
 
 class StudentTrack(models.Model):

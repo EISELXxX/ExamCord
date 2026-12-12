@@ -56,6 +56,7 @@ type Profile = {
   staff: boolean
   beta: boolean
   track: Track | null
+  founderSubjects?: { code: string; title: string }[]
   course: { subject: string; expiresAt: string | null } | null
 }
 export type State = {
@@ -89,12 +90,17 @@ export type PageProps = {
   login: () => void
   toast: (s: string) => void
 }
+export function selectedTitle(state: State) {
+  const user = state.user
+  return user?.founderSubjects?.find(({ code }) => code === user.course?.subject)?.title
+}
 export function scopedState(data: State): State {
   const user = data.user
   const course = user?.course
   if (
     user?.track === 'infomat' &&
-    course?.subject === 'informatics' &&
+    course &&
+    (user.founderSubjects ? !!selectedTitle(data) : course.subject === 'informatics') &&
     (course.expiresAt === null || Date.parse(course.expiresAt) > Date.now()) &&
     data.topics.every((t) => t.subject === course.subject) &&
     data.history.every((a) => a.subject === course.subject) &&

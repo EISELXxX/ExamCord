@@ -28,11 +28,19 @@ import {
   ShieldCheck,
   CalendarDays,
 } from 'lucide-react'
-import { blank, getState, post, scopedState, type State } from './api'
+import { blank, getState, post, scopedState, selectedTitle, type State } from './api'
 import { appKey, dateKey, fmt, readLocal, storeLocal, type Goal } from './logic'
 import { t } from './ru'
 import { Home, Catalog, Stats, Exam, Empty, TrackPending } from './Pages'
-import { AuthDialog, GoalDialog, Profile, Directions, Dialog, type Preference } from './Dialogs'
+import {
+  AuthDialog,
+  GoalDialog,
+  Profile,
+  Directions,
+  SubjectPicker,
+  Dialog,
+  type Preference,
+} from './Dialogs'
 import { LessonPage, PlayPage, CardsPage, ResultPage, ReviewSync } from './Learning'
 import { revealTheme, useRail } from './motion'
 import './motion.css'
@@ -118,6 +126,7 @@ function App() {
     if (
       old.user?.course &&
       s.user?.course &&
+      s.user.course.subject === old.user.course.subject &&
       s.user?.id === old.user.id &&
       (old.read.length < s.read.length ||
         s.reviewed.length > old.reviewed.length ||
@@ -381,7 +390,15 @@ function App() {
             </span>
             <span>
               <strong>{state.user?.name || t.guest}</strong>
-              <small>{state.user?.beta ? t.beta : state.user ? t.account : t.guestHint}</small>
+              <small>
+                {state.user?.founderSubjects
+                  ? t.founder
+                  : state.user?.beta
+                    ? t.beta
+                    : state.user
+                      ? t.account
+                      : t.guestHint}
+              </small>
             </span>
             <ChevronRight size={17} />
           </button>
@@ -415,7 +432,15 @@ function App() {
                   onClick={track ? directions : state.user ? () => navigate('/profile') : login}
                 >
                   <GraduationCap size={19} />
-                  {track ? t.tracks[track].short : state.user ? t.profile : t.signIn}
+                  {state.user?.founderSubjects ? (
+                    <span className="current-subject">{selectedTitle(state) || t.subjectsLink}</span>
+                  ) : track ? (
+                    t.tracks[track].short
+                  ) : state.user ? (
+                    t.profile
+                  ) : (
+                    t.signIn
+                  )}
                   {track && <ChevronDown size={15} />}
                 </button>
               )}
@@ -515,13 +540,32 @@ function App() {
       {modal === 'auth' && <AuthDialog update={update} toast={toast} close={close} />}
       {modal === 'goal' && (
         <GoalDialog
-          subject={track ? t.tracks[track].subject : ''}
+          subject={selectedTitle(state) || (track ? t.tracks[track].subject : '')}
           goal={goal}
           save={changeGoal}
           close={close}
         />
       )}
-      {modal === 'directions' && track && <Directions track={track} course={course} close={close} />}
+      {modal === 'directions' &&
+        track &&
+        (state.user?.founderSubjects ? (
+          <SubjectPicker
+            state={state}
+            close={close}
+            select={(next) => {
+              if (
+                readLocal(scopeKey, '') !== accountScope(snapshot.current) ||
+                snapshot.current.user?.id !== next.user?.id
+              )
+                return
+              update(next)
+              close()
+              if (/^\/(lesson|play|cards|results)\//.test(pathname)) navigate('/learn')
+            }}
+          />
+        ) : (
+          <Directions track={track} course={course} close={close} />
+        ))}
       {modal === 'install' && (
         <Dialog title={t.installTitle} close={close}>
           <p className="subtle">{t.installDesc}</p>

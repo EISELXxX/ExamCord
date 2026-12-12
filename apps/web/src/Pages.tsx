@@ -19,6 +19,7 @@ import {
   Globe2,
   Flame,
   History,
+  Layers,
   ListChecks,
   LockKeyhole,
   PencilLine,
@@ -29,7 +30,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react'
-import { type PageProps, type State, type Track, post } from './api'
+import { type PageProps, type State, type Track, post, selectedTitle } from './api'
 import { t, count } from './ru'
 import { Choices, OrbitArt } from './motion'
 import {
@@ -243,6 +244,7 @@ export function Home(p: ScreenProps) {
   const { state, goal } = p
   const track = state.user?.track
   const current = track && t.tracks[track]
+  const selected = selectedTitle(state)
   const days = goal ? targetDays(goal.date) : 0
   const label = days
     ? t.daysUntil(count(days, t.day))
@@ -260,7 +262,7 @@ export function Home(p: ScreenProps) {
       <section className="hero">
         <div className="hero-copy" key={goal ? goal.date + '-' + goal.score : 'empty'}>
           <h1>{goal ? t.scoreTitle(goal.score) : t.goalHero}</h1>
-          <p>{goal ? (current ? t.goalFormat(label, current.subject) : label) : t.heroText}</p>
+          <p>{goal ? (current ? t.goalFormat(label, selected || current.subject) : label) : t.heroText}</p>
           <button className="btn primary" onClick={p.editGoal}>
             {goal ? t.goalEdit : t.setGoal}
             {goal ? <PencilLine size={17} /> : <ArrowRight size={18} />}
@@ -297,7 +299,7 @@ export function Home(p: ScreenProps) {
         <section className="panel subjects">
           <div className="section-head">
             <h2>{t.subjects}</h2>
-            {current && (
+            {current && !state.user?.founderSubjects && (
               <button className="text-link" onClick={p.directions}>
                 {current.short}
                 <ChevronRight size={15} />
@@ -306,11 +308,9 @@ export function Home(p: ScreenProps) {
           </div>
           {state.user?.course && (
             <Link className="subject first" to="/learn">
-              <span className="tile">
-                <CodeXml />
-              </span>
+              <span className="tile">{selected ? <BookOpen /> : <CodeXml />}</span>
               <div>
-                <strong>{t.subject}</strong>
+                <strong>{selected || t.subject}</strong>
                 <small>
                   {amount
                     ? count(amount, t.topics) + ' · ' + Math.round((state.read.length * 100) / amount) + '%'
@@ -320,7 +320,18 @@ export function Home(p: ScreenProps) {
               <ChevronRight />
             </Link>
           )}
-          {track ? (
+          {state.user?.founderSubjects ? (
+            <button type="button" className="subject first founder-link" onClick={p.directions}>
+              <span className="tile blue">
+                <Layers />
+              </span>
+              <div>
+                <strong>{t.subjectsLink}</strong>
+                <small>{t.founder}</small>
+              </div>
+              <ChevronRight />
+            </button>
+          ) : track ? (
             <UpcomingSubjects track={track} course={!!state.user?.course} />
           ) : state.user ? (
             <div className="guest-track">
@@ -366,17 +377,15 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
     <div className="page-flow">
       {!savedOnly && (
         <div className="panel course-heading">
-          <span className="tile">
-            <CodeXml />
-          </span>
+          <span className="tile">{selectedTitle(state) ? <BookOpen /> : <CodeXml />}</span>
           <div>
-            <h2>{t.subject}</h2>
+            <h2>{selectedTitle(state) || t.subject}</h2>
             <small>
-              {t.info} · {count(topics.length, t.topics)}
+              {state.user?.founderSubjects ? t.founder : t.info} · {count(topics.length, t.topics)}
             </small>
           </div>
           <button className="btn" onClick={p.directions}>
-            {t.direction}
+            {state.user?.founderSubjects ? t.subjectsLink : t.direction}
             <ChevronRight size={16} />
           </button>
         </div>
@@ -428,7 +437,7 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
           </Choices>
           {groups.map((section) => (
             <section key={section} className="panel course-list">
-              <h3>{section || t.subject}</h3>
+              <h3>{section || selectedTitle(state) || t.subject}</h3>
               {visible
                 .filter((topic) => topic.section === section)
                 .map((topic) => (
@@ -473,6 +482,10 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
 export function Exam(p: PageProps) {
   const navigate = useNavigate(),
     { state } = p
+  if (state.user?.course && state.user.course.subject !== 'informatics')
+    return (
+      <Empty icon={<FileQuestion />} title={selectedTitle(state) || t.exam} subtitle={t.subjectExamPending} />
+    )
   const specs = [
     [FileQuestion, 40, t.questions],
     [Clock3, 80, t.minutes],
@@ -635,7 +648,7 @@ export function Stats({ state }: PageProps) {
         </div>
         <section className="panel inset">
           <div className="section-head">
-            <h2>{t.subject}</h2>
+            <h2>{selectedTitle(state) || t.subject}</h2>
             <Target />
           </div>
           <div className="pair">

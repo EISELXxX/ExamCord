@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from django.db.models import F, Q
 from django.utils import timezone
 
-from .models import Attempt, Flashcard, SubjectAccess, Topic
+from .models import Attempt, Flashcard, Founder, SubjectAccess, Topic
 
 
 TRACK_SUBJECTS = {
@@ -14,7 +14,7 @@ TRACK_SUBJECTS = {
     "geo_bio": ("geography", "biology"),
 }
 
-# The client currently supports exactly one course. Enabling another requires its own routes.
+# Public pilot and current exam blueprint.
 COURSE = "informatics"
 
 
@@ -38,6 +38,8 @@ def track_for(user):
 class CourseAccess:
     track: str | None
     grant: SubjectAccess | None = None
+    founder: Founder | None = None
+    choices: tuple[SubjectAccess, ...] = ()
 
     @classmethod
     def for_user(cls, user):
@@ -45,11 +47,17 @@ class CourseAccess:
         if COURSE not in TRACK_SUBJECTS.get(track, ()):
             return cls(track)
         now = timezone.now()
-        grant = user.subject_access.filter(
+        grants = user.subject_access.filter(
             Q(expires_at__isnull=True) | Q(expires_at__gt=now),
-            subject_id=COURSE, subject__available=True, subject__curricula__status="active",
             status="active", starts_at__lte=now,
-        ).first()
+        )
+        founder = getattr(getattr(user, "beta_access", None), "founder", None)
+        if founder:
+            # Unreleased courses may be inspected, but never drafts or another user's progress.
+            choices = tuple(grants.select_related("subject").order_by("pk"))
+            selected = next((g for g in choices if g.subject_id == founder.selected_id), None)
+            return cls(track, selected or next(iter(choices), None), founder, choices)
+        grant = grants.filter(subject_id=COURSE, subject__available=True, subject__curricula__status="active").first()
         return cls(track, grant)
 
     @property
