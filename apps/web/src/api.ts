@@ -6,6 +6,8 @@ export type Topic = {
   section: string
   description: string
   body: string
+  exercises?: { title: string; chapter: string; prompt: string; solution: string }[]
+  books?: { title: string; chapter: string; first: number; last: number; href: string }[]
   cards: { id: number; front: string; back: string }[]
   quizCount: number
   testCount: number

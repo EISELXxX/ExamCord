@@ -9,6 +9,8 @@ from django.db import IntegrityError, transaction
 from django.forms.models import model_to_dict
 from django.utils import timezone
 
+from .lesson import lesson_data
+
 from .models import (ContentDraft, ContentRevision, CurriculumUnit, Flashcard,
                      Publication, PublicationItem, Question, Topic, _publication_writes)
 
@@ -200,6 +202,8 @@ def _prepare(topic, program_id, draft):
         if key in ("front", "back", "title", "section", "text", "explanation", "family") and not value.strip():
             raise ValidationError(f"Заполните поле {key}.")
     obj.full_clean()
+    if kind == "topic" and obj.published:
+        lesson_data(obj.body)
     if _digest(model_to_dict(obj, fields=FIELDS[kind])) != _digest(data):
         raise ValidationError("После проверки данные отличаются от черновика.")
     return obj, live if replace else None

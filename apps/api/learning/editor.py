@@ -16,6 +16,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from . import publication as pub
 from .models import ContentDraft, Publication, PublicationItem, Topic, SourcePage
+from .lesson import lesson_checklist
 
 
 OWN = [{"rights": "own", "reference": "Авторский материал редактора"}]
@@ -64,6 +65,7 @@ def desk(request):
     pending = [d for d in drafts if d.status in pub.PENDING]
     ticket = _ticket(request, "release", [topic.pk, [[d.pk, d.draft_revision] for d in pending]]) if topic else ""
     return _page(request, "desk", "Черновики и публикация", topics=topics, topic=topic, drafts=drafts,
+                 checklist=lesson_checklist(topic, pending) if topic else [],
                  pending=pending, ticket=ticket, ready=pending and all(d.status == "approved" for d in pending),
                  releases=Publication.objects.filter(topic=topic).order_by("-pk")[:10])
 

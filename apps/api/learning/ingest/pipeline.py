@@ -9,6 +9,7 @@ from django.db import transaction
 from jsonschema import Draft202012Validator
 
 from .. import models as m, publication as pub
+from ..lesson import lesson_data
 from .archive import digest
 
 SCHEMA = json.loads(Path(__file__).with_name("manifest.schema.json").read_text(encoding="utf8"))
@@ -106,6 +107,7 @@ def prepare_item(manifest, data, sources, seen):
         payload["skill"] = skill.pk
     else:
         require(not data["skill_code"], "Конспект привязывается к теме.")
+        lesson_data(payload.get("body", ""))
     refs = []
     for block in data["source_refs"]:
         source = sources.get(block["document"])

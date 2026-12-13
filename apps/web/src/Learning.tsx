@@ -1,4 +1,6 @@
-import { lazy, Suspense, useLayoutEffect, useEffect, useRef, useState } from 'react'
+import { Rich } from './Rich'
+import { LessonMaterials } from './LessonMaterials'
+import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { Choices, usePopup } from './motion'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -31,65 +33,7 @@ import { post } from './api'
 import type { Mode, PageProps, Play, Question, Result, State, Topic } from './api'
 import { ru as t } from './learning.ru'
 import './learning.css'
-
-// A blank course should not download the parser, formula fonts or the math renderer.
-const Markdown = lazy(async () => {
-  const [{ default: Renderer }, { default: gfm }, { default: math }, { default: katex }] =
-    await Promise.all([
-      import('react-markdown'),
-      import('remark-gfm'),
-      import('remark-math'),
-      import('rehype-katex'),
-      import('katex/dist/katex.min.css'),
-    ])
-  return {
-    default: function Rich({ text }: { text: string }) {
-      return (
-        <Renderer
-          skipHtml
-          remarkPlugins={[gfm, math]}
-          rehypePlugins={[[katex, { trust: false, throwOnError: false }]]}
-          components={{
-            a: ({ href, children }) => (
-              <a href={href} rel="noopener noreferrer" target="_blank">
-                {children}
-              </a>
-            ),
-            img: ({ src, alt }) =>
-              typeof src === 'string' && /^\/(?![/\\])/.test(src) ? (
-                <img src={src} alt={alt || ''} loading="lazy" />
-              ) : (
-                <span>{alt}</span>
-              ),
-            table: ({ children }) => (
-              <div className="lr-table">
-                <table>{children}</table>
-              </div>
-            ),
-          }}
-        >
-          {text}
-        </Renderer>
-      )
-    },
-  }
-})
-
-function Rich({ text }: { text: string }) {
-  if (!text) return null
-  const fallback = <span className="lr-plain">{text}</span>
-  return (
-    <div className="lr-rich">
-      {/[#*$_\x60~\[\]|\n]/.test(text) ? (
-        <Suspense fallback={fallback}>
-          <Markdown text={text} />
-        </Suspense>
-      ) : (
-        fallback
-      )}
-    </div>
-  )
-}
+import './lesson.css'
 
 const errorText = (e: unknown) =>
   e instanceof Error && Object.hasOwn(t.errors, e.message)
@@ -265,25 +209,26 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
             <h1 className="page-title">{topic.title}</h1>
             {topic.description && <p>{topic.description}</p>}
           </header>
-          <Rich text={topic.body || t.noLesson} />
-          {topic.body && (
-            <footer className="lr-actions">
-              <button
-                className={read ? 'btn lr-done-btn' : 'btn primary'}
-                onClick={() => mark('read')}
-                disabled={read || busy}
-              >
-                <CircleCheck size={17} />
-                {read ? t.read : t.markRead}
-              </button>
-              {topic.quizCount > 0 && (
-                <Link className={read ? 'btn primary' : 'btn'} to={'/play/quiz/' + id}>
-                  {t.quiz}
-                  <ArrowRight size={17} />
-                </Link>
-              )}
-            </footer>
-          )}
+          <LessonMaterials key={topic.id} topic={topic}>
+            {topic.body && (
+              <footer className="lr-actions">
+                <button
+                  className={read ? 'btn lr-done-btn' : 'btn primary'}
+                  onClick={() => mark('read')}
+                  disabled={read || busy}
+                >
+                  <CircleCheck size={17} />
+                  {read ? t.read : t.markRead}
+                </button>
+                {topic.quizCount > 0 && (
+                  <Link className={read ? 'btn primary' : 'btn'} to={'/play/quiz/' + id}>
+                    {t.quiz}
+                    <ArrowRight size={17} />
+                  </Link>
+                )}
+              </footer>
+            )}
+          </LessonMaterials>
         </article>
         <LessonActions topic={topic} />
       </div>

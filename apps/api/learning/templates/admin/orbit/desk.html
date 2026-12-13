@@ -15,6 +15,16 @@
 </section>
 <section class="orbit-box">
   <h2>Ближайший выпуск · {{ pending|length }}</h2>
+  {% if checklist %}
+    <p>Состав темы после выпуска с учётом черновиков</p>
+    <div class="orbit-actions">
+    {% for label, count in checklist %}
+      <span class="orbit-status {% if count %}approved{% else %}draft{% endif %}">{{ label }} · {{ count|default:"нет" }}</span>
+    {% endfor %}
+    </div>
+  {% else %}
+    <p>Проверьте разметку заданий и учебников в конспекте.</p>
+  {% endif %}
   <p>Проверьте все материалы темы. Отложенные черновики останутся в редакторе.</p>
   {% for row in pending %}
     <div class="orbit-row">

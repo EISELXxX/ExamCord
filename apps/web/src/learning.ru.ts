@@ -8,6 +8,18 @@ export const ru = {
   review: 'Повторение',
   learn: 'К обучению',
   lesson: 'Конспект',
+  exercises: 'Задания',
+  textbooks: 'Учебники',
+  solution: 'Показать разбор',
+  hideSolution: 'Скрыть разбор',
+  selfPractice:
+    'Сначала реши самостоятельно, затем сравни свой ход решения с разбором. Оценка не выставляется.',
+  pdfHelp:
+    'Ссылка открывает PDF в новой вкладке. Если откроется обложка, введи первый номер из указанного диапазона.',
+  pdfPage: (first: number, last: number) => 'PDF · с. ' + (first === last ? first : first + '–' + last),
+  lessonNav: 'Материалы темы',
+  readingTime: (n: number) => 'Чтение · ' + n + ' мин',
+  nextPractice: 'Перейти к заданиям',
   practice: 'Практика',
   quiz: 'Квиз',
   test: 'Тест',

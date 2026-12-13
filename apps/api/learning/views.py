@@ -22,6 +22,7 @@ from rest_framework import serializers
 from . import assessment as exam
 from .access import COURSE, CourseAccess
 from .corrections import finalize
+from .lesson import student_lesson
 from .models import Attempt, BetaAccess, Flashcard, Review, Schedule, TopicState
 
 
@@ -104,7 +105,7 @@ def state_for(request):
     topics = [{
         "id": t.pk, "code": t.code, "subject": t.subject_id, "section": t.section,
         "title": t.title, "description": t.description,
-        "body": t.body, "quizCount": t.quiz_count, "testCount": t.test_count,
+        **student_lesson(t.body), "quizCount": t.quiz_count, "testCount": t.test_count,
         "cards": [{"id": c.pk, "front": c.front, "back": c.back} for c in t.cards.all()],
     } for t in topics.order_by("position", "pk")]
     tracked = list(user.topicstate_set.filter(topic__in=scope.topics()))
