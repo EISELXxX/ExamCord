@@ -32,12 +32,14 @@ import {
 } from 'lucide-react'
 import { type PageProps, type State, type Track, post, selectedTitle } from './api'
 import { t, count } from './ru'
+import { ru as lesson } from './learning.ru'
 import { Choices, OrbitArt } from './motion'
 import {
   activity,
   appKey,
   dateKey,
   fmt,
+  lessonChapters,
   matchTopic,
   moveDay,
   readLocal,
@@ -447,6 +449,26 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
                       <div>
                         <strong>{topic.title}</strong>
                         {topic.description && <small>{topic.description}</small>}
+                        <span className="course-materials">
+                          {lessonChapters(topic).length > 0 && (
+                            <span>
+                              <BookOpen aria-hidden />
+                              {lesson.chapters(lessonChapters(topic).length)}
+                            </span>
+                          )}
+                          {topic.cards.length > 0 && (
+                            <span>
+                              <Layers aria-hidden />
+                              {lesson.cardCount(topic.cards.length)}
+                            </span>
+                          )}
+                          {topic.testCount > 0 && (
+                            <span>
+                              <ListChecks aria-hidden />
+                              {lesson.testSize(Math.min(20, topic.testCount))}
+                            </span>
+                          )}
+                        </span>
                       </div>
                     </Link>
                     <button

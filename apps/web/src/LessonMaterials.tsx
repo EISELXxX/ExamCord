@@ -4,6 +4,7 @@ import type { Topic } from './api'
 import { ru as t } from './learning.ru'
 import { Rich } from './Rich'
 import { diagramText } from './StudyFigure'
+import { lessonChapters } from './logic'
 
 type View = 'lesson' | 'exercises' | 'books'
 
@@ -101,7 +102,7 @@ export function LessonMaterials({ topic, children }: { topic: Topic; children: R
               {t.readingTime(minutes)}
             </small>
           )}
-          <Rich text={body || t.noLesson} />
+          <Rich text={body || t.noLesson} chapters={lessonChapters(topic)} />
           {exercises.length > 0 && (
             <button
               type="button"

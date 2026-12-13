@@ -24,8 +24,15 @@ export function activity(state: State, local: string[]) {
 export function remaining(state: State) {
   return state.topics.find((t) => !state.read.includes(t.id)) ?? null
 }
+export function lessonChapters(topic: Topic) {
+  // The API attaches the actual section heading to each exercise and reading.
+  // Searching the raw Markdown would also match diagram coordinates and code.
+  const rows = [...(topic.exercises ?? []), ...(topic.books ?? [])]
+  return [...new Set(rows.map(row => row.chapter).filter(Boolean))]
+}
 export function matchTopic(topic: Topic, q: string) {
-  return [topic.title, topic.description, topic.section]
+  if (!q.trim()) return true
+  return [topic.title, topic.description, topic.section, ...lessonChapters(topic)]
     .join(' ')
     .toLocaleLowerCase('ru')
     .includes(q.trim().toLocaleLowerCase('ru'))

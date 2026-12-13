@@ -70,6 +70,10 @@ describe('empty account', () => {
   it('matches metadata and no unlisted lessons', () => {
     const a = { id: 1, section: 'a', title: 'тЕст', description: '' } as Topic
     expect(matchTopic(a, ' ТЕСт ')).toBe(true)
+    const chapter = { chapter: 'Таблица истинности', title: 'Пример', prompt: 'Задача', solution: 'Ответ' }
+    const b = { ...a, exercises: [chapter, chapter] }
+    expect(matchTopic(b, 'ИСТИННОСТИ')).toBe(true)
+    expect(matchTopic(b, 'Ответ')).toBe(false)
     expect(remaining({ ...blank, topics: [a], read: [1] })).toBe(null)
   })
 })

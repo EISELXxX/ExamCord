@@ -127,8 +127,20 @@ function Waiting() {
 function LessonActions({ topic }: { topic: Topic }) {
   const choices = [
     { key: 'cards', label: t.cards, icon: Layers, count: topic.cards.length, to: '/cards/' + topic.id },
-    { key: 'quiz', label: t.quiz, icon: Zap, count: topic.quizCount, to: '/play/quiz/' + topic.id },
-    { key: 'test', label: t.test, icon: ListChecks, count: topic.testCount, to: '/play/test/' + topic.id },
+    {
+      key: 'quiz',
+      label: t.quiz,
+      icon: Zap,
+      count: Math.min(5, topic.quizCount),
+      to: '/play/quiz/' + topic.id,
+    },
+    {
+      key: 'test',
+      label: t.test,
+      icon: ListChecks,
+      count: Math.min(20, topic.testCount),
+      to: '/play/test/' + topic.id,
+    },
   ]
   return (
     <aside className="panel lr-lesson-actions">
@@ -846,8 +858,7 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
   const [failed, setFailed] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [online, setOnline] = useState(navigator.onLine)
-  const nowLeft = () =>
-    deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - Date.now()) / 1000)) : null
+  const nowLeft = () => (deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - Date.now()) / 1000)) : null)
   const [seconds, setSeconds] = useState(nowLeft)
   const expired = seconds === 0
   const completed = questions.filter((item) => isAnswered(item, answers[item.id])).length
@@ -974,11 +985,7 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
           <h1>{play.title}</h1>
         </div>
         {seconds !== null && (
-          <span
-            className={'lr-clock' + (seconds <= 300 ? ' is-low' : '')}
-            role="timer"
-            aria-label={t.timer}
-          >
+          <span className={'lr-clock' + (seconds <= 300 ? ' is-low' : '')} role="timer" aria-label={t.timer}>
             <Timer size={20} />
             {clock(seconds)}
           </span>
@@ -1058,11 +1065,7 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
             </div>
           )}
           <footer className="lr-line">
-            <button
-              className="btn"
-              disabled={locked || failed || index === 0}
-              onClick={() => go(index - 1)}
-            >
+            <button className="btn" disabled={locked || failed || index === 0} onClick={() => go(index - 1)}>
               <ChevronLeft size={17} />
               {t.previous}
             </button>

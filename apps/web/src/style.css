@@ -910,6 +910,30 @@ main {
   width: 21px;
   color: var(--accent);
 }
+.item a > svg {
+  flex-shrink: 0;
+}
+.course-list .item a > div {
+  min-width: 0;
+}
+.course-materials:not(:empty) {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.course-materials > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.course-materials svg {
+  width: 15px;
+  height: 15px;
+}
 .item a:hover strong,
 .pair:is(a, button):hover {
   color: var(--accent);

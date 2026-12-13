@@ -68,12 +68,54 @@
   letter-spacing: -0.025em;
 }
 .lr-article > .lr-rich h2 {
+  scroll-margin-top: 100px;
   display: flex;
   align-items: baseline;
   gap: 12px;
   margin: 32px 0 16px;
   border-top: 1px solid var(--line);
   padding-top: 26px;
+}
+.lesson-outline {
+  margin: 0 0 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--sub);
+  font-size: 14px;
+}
+.lesson-outline :is(summary, button) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 15px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.lesson-outline summary::-webkit-details-marker {
+  display: none;
+}
+.lesson-outline summary span {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--lr-muted);
+}
+.lesson-outline[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.lesson-outline button {
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid var(--line);
+}
+.lesson-outline button span {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.lesson-outline button:hover,
+.lesson-outline button span,
+.lesson-outline summary svg:first-child {
+  color: var(--accent);
 }
 .lr-article > .lr-rich h2:first-child {
   margin-top: 0;
