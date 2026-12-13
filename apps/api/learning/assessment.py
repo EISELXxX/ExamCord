@@ -224,5 +224,5 @@ def exam_questions(scope, now):
 
 def practice_questions(topic, mode):
     pool = list(topic.questions.filter(published=True, mode=mode))
-    size = 5 if mode == "quiz" else 10
+    size = 5 if mode == "quiz" else 20
     return [snapshot(q, False) for q in RNG.sample(pool, min(size, len(pool)))]

@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { diagramText, StudyFigure } from './StudyFigure'
 
 // A blank course should not download the parser, formula fonts or the math renderer.
 const Markdown = lazy(async () => {
@@ -17,6 +18,15 @@ const Markdown = lazy(async () => {
           remarkPlugins={[gfm, math]}
           rehypePlugins={[[katex, { trust: false, throwOnError: false }]]}
           components={{
+            pre: ({ node, children }) => {
+              const code = node?.children[0]
+              if (code?.type === 'element' && code.tagName === 'code' &&
+                Array.isArray(code.properties.className) && code.properties.className.includes('language-orbit') &&
+                code.children[0]?.type === 'text') {
+                return <StudyFigure source={code.children[0].value} />
+              }
+              return <pre>{children}</pre>
+            },
             a: ({ href, children }) => (
               <a href={href} rel="noopener noreferrer" target="_blank">
                 {children}
@@ -44,7 +54,7 @@ const Markdown = lazy(async () => {
 
 export function Rich({ text }: { text: string }) {
   if (!text) return null
-  const fallback = <span className="lr-plain">{text}</span>
+  const fallback = <span className="lr-plain">{diagramText(text)}</span>
   return (
     <div className="lr-rich">
       {/[#*$_\x60~\[\]|\n]/.test(text) ? (

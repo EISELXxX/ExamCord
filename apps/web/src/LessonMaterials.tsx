@@ -3,6 +3,7 @@ import { ArrowRight, BookOpen, BookMarked, ChevronDown, Clock3, ExternalLink, Pe
 import type { Topic } from './api'
 import { ru as t } from './learning.ru'
 import { Rich } from './Rich'
+import { diagramText } from './StudyFigure'
 
 type View = 'lesson' | 'exercises' | 'books'
 
@@ -70,7 +71,7 @@ export function LessonMaterials({ topic, children }: { topic: Topic; children: R
     { id: 'exercises', label: t.exercises, icon: PencilLine, count: exercises.length },
     { id: 'books', label: t.textbooks, icon: BookMarked, count: books.length },
   ] as const
-  const minutes = Math.max(1, Math.ceil(body.trim().split(/\s+/).length / 160))
+  const minutes = Math.max(1, Math.ceil(diagramText(body).trim().split(/\s+/).length / 160))
   return (
     <>
       {(books.length > 0 || exercises.length > 0) && (
