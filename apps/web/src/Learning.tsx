@@ -1,3 +1,4 @@
+import {formSizes,practiceUrl,lastResult,nextForm} from './variants'
 import { capture, canDeliver } from './session'
 import { enqueue, inspect, drain, type ReviewEvent } from './outbox'
 import { stale } from './api'
@@ -128,48 +129,35 @@ function Waiting() {
 }
 
 function LessonActions({ topic,history }: { topic: Topic;history:Result[] }) {
-  const choices = [
-    { key: 'cards', label: t.cards, icon: Layers, count: topic.cards.length, to: '/cards/' + topic.id },
-    ...Array.from({length:Math.max(1,Math.floor(topic.quizCount/5))},(_,i)=>({
-      key:'quiz',label:t.quiz+' '+(i+1), icon:Zap, count:topic.quizCount>=5?5:0,
-      to:'/play/quiz/'+topic.id+(i?'?form='+(i+1):'')
-    })),
-    {
-      key: 'test',
-      label: t.test,
-      icon: ListChecks,
-      count: Math.min(10, topic.testCount),
-      to: '/play/test/' + topic.id,
-    },
-  ]
   return (
-    <aside className="panel lr-lesson-actions">
+    <aside className="panel lr-lesson-actions variant-list">
       <h2>{t.practice}</h2>
-      {choices.map(({ key, label, icon: Icon, count, to },index) => {
-        const last=history.find(r=>r.topicId===topic.id && r.mode===key && r.purpose==='practice' && r.form===(key==='quiz'?index:1))
-        const row = (
-          <>
-            <span className={'lr-mini is-' + key}>
-              <Icon size={20} />
-            </span>
-            <span>
-              {label}
-              <small>
-                {last ? t.lastScore(last.score,last.maxScore) : count ? (key === 'cards' ? t.cardCount(count) : t.questionCount(count)) : t.later}
-              </small>
-            </span>
-            {count > 0 && <ChevronRight size={17} />}
-          </>
-        )
-        return count > 0 ? (
-          <Link key={to} className="lr-select-row" to={to}>
-            {row}
-          </Link>
-        ) : (
-          <div key={to} className="lr-select-row is-disabled">
-            {row}
+      {topic.cards.length>0 && <Link className="lr-select-row" to={'/cards/'+topic.id}>
+        <span className="lr-mini is-cards"><Layers size={20}/></span>
+        <span>{t.cards}<small>{t.cardCount(topic.cards.length)}</small></span><ChevronRight size={17}/>
+      </Link>}
+      {(['quiz','test'] as const).map(mode=>{
+        const sizes=formSizes(topic,mode)
+        const Icon=mode==='quiz'?Zap:ListChecks
+        const label=mode==='quiz'?t.quiz:t.test
+        const next=nextForm(topic,mode,history)
+        const done=sizes.filter((_,i)=>lastResult(history,topic.id,mode,i+1)).length
+        return <details key={mode}>
+          <summary className="lr-select-row">
+            <span className={'lr-mini is-'+mode}><Icon size={20}/></span>
+            <span>{mode==='quiz'?'Квизы':'Тесты'}<small>{sizes.length?'Пройдено '+done+' из '+sizes.length:t.later}</small></span>
+            <ChevronDown size={17}/>
+          </summary>
+          <div className="variant-rows">
+          {sizes.map((count,i)=>{
+            const last=lastResult(history,topic.id,mode,i+1)
+            return <Link key={i} className={next===i+1?'next-form':''} to={practiceUrl(topic.id,mode,i+1)}>
+              <span>{label} {i+1}<small>{t.questionCount(count)}</small></span>
+              {last?<small>{t.lastScore(last.score,last.maxScore)}</small>:next===i+1?<b>Начать →</b>:<ChevronRight size={15}/>}
+            </Link>
+          })}
           </div>
-        )
+        </details>
       })}
     </aside>
   )
@@ -234,7 +222,7 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
                   {read ? t.read : t.markRead}
                 </button>
                 {topic.quizCount > 0 && (
-                  <Link className={read ? 'btn primary' : 'btn'} to={'/play/quiz/' + id}>
+                  <Link className={read ? 'btn primary' : 'btn'} to={practiceUrl(topic.id,'quiz',nextForm(topic,'quiz',state.history)||1)}>
                     {t.quiz}
                     <ArrowRight size={17} />
                   </Link>
@@ -783,7 +771,7 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
   const exam = mode === 'exam'
   const mini=mode==='test' && topicId===null
   const form=Number(new URLSearchParams(location.search).get('form')??1)
-  const available = mini?state.miniReady:exam ? state.examReady : topic && (mode === 'quiz' ? topic.quizCount>=5*form : topic.testCount)
+  const available = mini?state.miniReady:exam ? state.examReady : topic && (mode==='quiz'||mode==='test') && formSizes(topic,mode)[form-1]
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [requested, setRequested] = useState(Boolean(exam && location.state?.startExam))
@@ -825,7 +813,7 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
   return (
     <div className="lr-page">
       <Back to={back}>{exam ? t.backExam : topic ? t.backLesson : t.learn}</Back>
-      <Heading title={mini?t.mini:mode==='quiz'?t.quiz+' '+form:t[mode]} detail={topic?.title} />
+      <Heading title={mini?t.mini:mode==='quiz'?t.quiz+' '+form:mode==='test'?t.test+' '+form:t[mode]} detail={topic?.title} />
       {active ? (
         <Blank icon="play" title={t.active} text={t.activeHint}>
           <Link className="btn primary" to={routeFor(active)}>

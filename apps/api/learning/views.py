@@ -126,11 +126,20 @@ def state_for(request):
         Prefetch("cards", queryset=Flashcard.objects.filter(published=True).order_by("pk"))))
     forms = definitions(topics, summary=True)
     results = [exam.result(a) for a in history]
+    sizes = {t.pk: {"quiz": [], "test": []} for t in topics}
+    for (pk, mode, _), definition in forms.items():
+        if pk is not None:
+            sizes[pk][mode].append(len(definition.questions))
+    for attempt, report in zip(history, results):
+        if attempt.purpose == "practice":
+            current_form = forms.get((attempt.topic_id, attempt.mode, attempt.form))
+            if not current_form or {q.pk for q in current_form.questions} != {q["id"] for q in attempt.questions}:
+                report["sameForm"] = False
     topics = [{
         "id": t.pk, "code": t.code, "subject": t.subject_id, "section": t.section,
         "title": t.title, "description": t.description,
-        **student_lesson(t.body), "quizCount": 5 * sum((t.pk, "quiz", i) in forms for i in (1, 2, 3)),
-        "testCount": 10 if (t.pk, "test", 1) in forms else 0,
+        **student_lesson(t.body), "quizCount": sum(sizes[t.pk]["quiz"]),
+        "testCount": sum(sizes[t.pk]["test"]), "forms": sizes[t.pk],
         "cards": [{"id": c.pk, "revision": c.version, "front": c.front, "back": c.back} for c in t.cards.all()],
     } for t in topics]
     tracked = list(user.topicstate_set.filter(topic__in=scope.topics()))
@@ -376,7 +385,7 @@ def start(request, data):
     user = request.user
     mini = data.get("purpose") == "mini"
     number = data.get("form", 1)
-    if type(number) is not int or not 1 <= number <= (3 if mode == "quiz" else 1):
+    if type(number) is not int or not 1 <= number <= 32767 or ((mini or mode == "exam") and number != 1):
         raise Problem()
     if mini and (mode != "test" or data.get("topicId") is not None):
         raise Problem()
@@ -409,6 +418,8 @@ def start(request, data):
         title = "Мини-проверка · Системы счисления и логика" if mini else topic.title
         if mode == "quiz":
             title += f" · Квиз {number}"
+        elif not mini:
+            title += f" · Тест {number}"
     return exam.play(Attempt.objects.create(user=user, subject_id=request.course.subject,
                                             mode=mode, title=title, topic=topic, form=number, purpose=purpose,
                                             questions=questions, deadline=deadline))

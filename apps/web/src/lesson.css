@@ -341,3 +341,20 @@
 .lesson-next svg {
   flex-shrink: 0;
 }
+
+.lr-lesson-actions.variant-list {display:block;max-height:calc(100dvh - 125px);overflow:auto}
+.variant-list details {border-top:1px solid var(--line)}
+.variant-list summary {cursor:pointer;list-style:none}
+.variant-list summary::-webkit-details-marker {display:none}
+.variant-list details[open] summary>svg {transform:rotate(180deg)}
+.variant-rows a {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:12px;font-size:14px;font-weight:700}
+.variant-rows small {display:block;color:var(--muted);font-weight:500}
+.variant-rows a:hover,.variant-rows .next-form {background:var(--accent-soft);color:var(--accent)}
+.variant-rows b {font-size:12px}
+@media(max-width:1080px){
+.lr-lesson-actions.variant-list {max-height:none;position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+.variant-list details {border:0}
+.variant-list details[open] {grid-column:1/-1;grid-row:2}
+.variant-list details[open]+details[open] {grid-row:3}
+.variant-rows {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+}

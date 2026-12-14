@@ -1,3 +1,4 @@
+import {nextForm,practiceUrl} from './variants'
 import type { State } from './api'
 import type { Row } from './planner'
 
@@ -53,19 +54,19 @@ export function steps(s: State) {
   }
   for (const t of s.topics) {
     if (used.has(t.id) || !s.read.includes(t.id)) continue
-    const hasQuiz = s.history.some((h) => h.topicId === t.id && h.mode === 'quiz')
-    if (t.quizCount && !hasQuiz)
+    const quiz=nextForm(t,'quiz',s.history),test=nextForm(t,'test',s.history)
+    if (quiz===1 || (quiz && !test))
       out.push({
         title: t.title,
         why: 'Конспект прочитан. Проверь себя с подсказками.',
-        to: '/play/quiz/' + t.id,
+        to: practiceUrl(t.id,'quiz',quiz),
         action: 'Квиз',
       })
-    else if (t.testCount && !s.evidence?.some((e) => e.topic === t.id && e.n >= 5))
+    else if (test && !s.evidence?.some((e) => e.topic === t.id && e.n >= 5))
       out.push({
         title: t.title,
         why: 'Пока мало самостоятельных ответов.',
-        to: '/play/test/' + t.id,
+        to: practiceUrl(t.id,'test',test),
         action: 'Пройти тест',
       })
   }
@@ -84,6 +85,14 @@ export function steps(s: State) {
       to: '/exam',
       action: 'К пробнику',
     })
+  if(!out.length){
+    for(const topic of s.topics){
+      for(const mode of ['quiz','test'] as const){
+        const i=nextForm(topic,mode,s.history)
+        if(i)out.push({title:topic.title,why:'Ещё не пройдено',to:practiceUrl(topic.id,mode,i),action:(mode==='quiz'?'Квиз ':'Тест ')+i})
+      }
+    }
+  }
   if (!out.length && s.due.length)
     out.push({ title: 'Новые карточки', why: 'Закрепи материал занятия.', to: '/cards', action: 'Карточки' })
   return out.slice(0, 3)

@@ -552,7 +552,7 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
                           {topic.testCount > 0 && (
                             <span>
                               <ListChecks aria-hidden />
-                              {lesson.testSize(Math.min(10, topic.testCount))}
+                              {topic.forms?'Тесты · '+topic.forms.test.length+' · заданий '+topic.testCount:lesson.testSize(Math.min(10, topic.testCount))}
                             </span>
                           )}
                         </span>

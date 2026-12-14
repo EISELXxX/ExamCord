@@ -101,3 +101,10 @@ it("shows three fixed choices and a separate test", () => {
   expect(html).toContain('/play/test/4')
   expect(html).not.toContain('?form=4')
 })
+
+it('links every published variant including short tail sets', () => {
+  const html = lesson({...topic, quizCount:19,testCount:23,forms:{quiz:[5,5,5,4],test:[10,7,6]}})
+  expect(html).toContain('/play/quiz/4?form=4')
+  expect(html).toContain('/play/test/4?form=3')
+  expect(html).not.toContain('/play/test/4?form=4')
+})

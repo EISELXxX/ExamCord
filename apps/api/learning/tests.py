@@ -220,6 +220,23 @@ class EndpointTests(TestCase):
                     correct=["A"], explanation="Test explanation", published=True)
         return Question.objects.create(**(data | changes))
 
+    def test_all_variants_reachable(self):
+        ids = set()
+        for mode, count in (("quiz", 22), ("test", 32)):
+            for i in range(count):
+                ids.add(self.question(mode=mode, text=f"{mode}-{i}", family=f"{mode}-family-{i%13}").pk)
+        topic = self.register()["topics"][0]
+        seen = set()
+        for mode, lengths in topic["forms"].items():
+            for number, size in enumerate(lengths, 1):
+                play = self.post("attempts/start", topicId=topic["id"], mode=mode, form=number)
+                batch = {q["id"] for q in play["questions"]}
+                self.assertEqual(len(batch), size)
+                self.assertFalse(batch & seen)
+                seen.update(batch)
+                self.post("attempts/finish", attemptId=play["id"])
+        self.assertEqual(seen, ids)
+
     def test_fixed_forms_and_mini(self):
         other = Topic.objects.get(code="logic")
         other.published, other.body = True, "T"

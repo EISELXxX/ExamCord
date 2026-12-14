@@ -10,6 +10,7 @@ export type Topic = {
   exercises?: { title: string; chapter: string; prompt: string; solution: string }[]
   books?: { title: string; chapter: string; first: number; last: number; href: string }[]
   cards: { id: number; front: string; back: string; revision?: number }[]
+  forms?: {quiz:number[];test:number[]}
   quizCount: number
   testCount: number
 }
@@ -36,6 +37,7 @@ export type Play = {
   feedback?: Record<string, { correct: string[]; explanation: string }>
 }
 export type Result = {
+  sameForm?:boolean
   id: number
   subject: string
   mode: Mode
