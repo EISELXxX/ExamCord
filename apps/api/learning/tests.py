@@ -220,6 +220,48 @@ class EndpointTests(TestCase):
                     correct=["A"], explanation="Test explanation", published=True)
         return Question.objects.create(**(data | changes))
 
+    def test_private_intake(self):
+        data = dict(track='infomat', grade='11', language='ru', year=2027, date=None,
+                    bio='private', university='', major='', funding='grant', last=None,
+                    minimum=100, target=120, favorite='informatics', ratings=[3]*5,
+                    formats=['read'], challenges='', minutes=60, days=[1], time='any')
+        self.post('survey', 401, **data)
+        self.post('auth/register', name='Test', email='x@example.test', password='X4!trial_password')
+        self.post('survey', 400, **(data | dict(target=80)))
+        user = self.post('survey', **data)['user']
+        self.assertIsNone(user['course'])
+        self.assertEqual(user['intake'], data)
+        self.post('placement', 403, action='start')
+        self.post('auth/logout')
+        self.assertEqual(self.register()['user']['intake'], {})
+
+    def test_placement_is_low_stakes(self):
+        for x in range(3):
+            self.question(text=str(x))
+        self.register()
+        def call(action, status=200, **args):
+            return self.post('placement', status, action=action, subject='informatics', **args)
+        self.post('placement', 403, subject='biology', action='start')
+        run = call('start')
+        self.assertEqual(len(run['questions']), 2)
+        self.assertNotIn('correct', run['questions'][0])
+        key = dict(token=run['token'])
+        call('finish', 400, **key)
+        call('answer', 400, **key, index=0, choice='X')
+        call('answer', **key, index=0, choice='B')
+        self.assertEqual(call('resume', **key)['answers'], {'0': 'B'})
+        call('answer', **key, index=1, choice='A')
+        report = call('finish', **key)
+        self.assertEqual(len(report['review']), 1)
+        self.assertEqual(call('review')['review'], report['review'])
+        for question in Question.objects.filter(topic=self.topic):
+            question.published = False
+            question.save()
+        self.assertEqual(call('review')['review'], [])
+        self.assertEqual(report['state']['history'], [])
+        self.assertEqual(self.get()['user']['placement']['result']['rows'][0]['correct'], 1)
+        call('finish', 409, **key)
+
     def test_all_variants_reachable(self):
         ids = set()
         for mode, count in (("quiz", 22), ("test", 32)):

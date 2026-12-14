@@ -445,6 +445,8 @@ class TopicState(models.Model):
 
 
 class StudySettings(models.Model):
+    intake = models.JSONField(default=dict, blank=True)
+    placements = models.JSONField(default=dict, blank=True)
     plan = models.JSONField(default=dict, blank=True)
     selected = models.ForeignKey(Subject, on_delete=models.SET_NULL, null=True, blank=True)
     user = models.OneToOneField(AUTH_USER, on_delete=models.CASCADE)

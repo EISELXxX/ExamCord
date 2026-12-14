@@ -28,6 +28,12 @@ export function steps(s: State) {
       },
     ]
   const used = new Set<number>()
+  const gap = s.user?.placement?.result?.rows.find(r=>r.correct<r.total && !s.read.includes(r.topic))
+  const first = gap && s.topics.find(t=>t.id===gap.topic)
+  if(first && gap){
+    used.add(first.id)
+    out.push({title:first.title,why:'Диагностика · '+gap.correct+' из '+gap.total+' верно',to:'/lesson/'+first.id,action:'Изучить'})
+  }
   if (s.repeatCount)
     out.push({
       title: 'Повторение карточек',
@@ -37,7 +43,7 @@ export function steps(s: State) {
     })
   for (const e of s.evidence ?? []) {
     const topic = s.topics.find((t) => t.id === e.topic)
-    if (!topic || e.percent >= 80 || e.n < 5) continue
+    if (!topic || used.has(topic.id) || e.percent >= 80 || e.n < 5) continue
     const skill = s.skills?.find((v) => v.topicId === e.topic && v.percent !== null && v.percent < 80)
     out.push({
       title: topic.title,

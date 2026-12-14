@@ -69,6 +69,8 @@ export type SubjectChoice = {
   status: 'open' | 'closed' | 'soon'
 }
 type Profile = {
+  intake?: import('./Journey').Intake | {skipped?:boolean}
+  placement?: import('./Journey').Placement
   growth?: import('./Awards').Growth
   planner?: import('./planner').PlannerData | null
   subjects?: SubjectChoice[]

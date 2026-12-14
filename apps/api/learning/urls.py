@@ -2,7 +2,11 @@ from django.urls import path
 
 from . import views, books, social
 
+from . import placement
+
 urlpatterns = [
+    path("survey/", placement.survey),
+    path("placement/", placement.placement),
     path("social/", social.social),
     path("plan/", views.save_plan),
     path("cards/limit/", views.daily_limit),

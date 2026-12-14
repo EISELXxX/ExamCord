@@ -111,6 +111,16 @@ def state_for(request):
     profile = {"session": session_tag(request.session.session_key), "id": user.pk, "email": user.email, "name": user.first_name, "staff": user.is_staff,
                "beta": hasattr(user, "beta_access"), "track": scope.track, "course": scope.public()} if user else None
     if user:
+        prefs = getattr(user, 'studysettings', None)
+        intake = prefs.intake if prefs else {}
+        profile['intake'] = intake if not scope.track or intake.get('track') == scope.track else {}
+        if scope.grant:
+            entry = prefs.placements.get(scope.subject, {}) if prefs else {}
+            ids = set(scope.topics().values_list('pk', flat=True))
+            result = entry.get('result')
+            if result and any(r['topic'] not in ids for r in result['rows']):
+                result = None
+            profile['placement'] = dict(pending=bool(entry.get('run')), token=entry.get('run', {}).get('token'), result=result)
         profile["growth"] = growth.rewards(user)
     if scope.track:
         from .planner import planner

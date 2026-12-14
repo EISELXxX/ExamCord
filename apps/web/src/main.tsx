@@ -1,3 +1,4 @@
+import { Journey,Welcome } from './Journey'
 import {Trophy} from 'lucide-react'
 import {Achievements} from './Growth'
 import {awards,unlocked} from './Awards'
@@ -64,7 +65,7 @@ import { revealTheme, useRail } from './motion'
 import './motion.css'
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
-type Modal = 'auth' | 'goal' | 'directions' | 'install' | null
+type Modal = 'register' | 'auth' | 'goal' | 'directions' | 'install' | null
 const menu = [
   ['/', t.home, House],
   ['/learn', t.learn, BookOpen],
@@ -116,7 +117,7 @@ function saveOffline(data: State) {
     reviewed: data.reviewed,
     due: data.due,
     saved: data.saved,
-    user: data.user ? { ...data.user, staff: false, email: '' } : null,
+    user: data.user ? { ...data.user, intake:undefined, placement:undefined, staff: false, email: '' } : null,
   }
   const expires = Date.now() + 7 * 86400000
   const until = data.user.course.expiresAt
@@ -144,6 +145,8 @@ function App() {
     if (nextDark === dark) return chooseTheme(next)
     revealTheme(trigger, () => chooseTheme(next))
   }
+  const [intro,setIntro]=useState(()=>!readLocal('entcord:intro',false))
+  useEffect(()=>{if(state.user&&intro){storeLocal('entcord:intro',true);setIntro(false)}},[state.user,intro])
   const [modal, open] = useState<Modal>(null),
     close = () => open(null)
   const [side, showSide] = useState(false),
@@ -571,6 +574,7 @@ function App() {
             </div>
           ) : (
             <section key={accountScope(state) + state.user?.session + pathname} className="page-enter">
+              {state.user && connection && (pathname==='/' || pathname==='/profile') && <Journey state={state} update={update}/>}
               <Routes>
                 {state.user && <Route path="/achievements" element={<Achievements state={state}/>}/>}
                 {state.user?.planner && <Route path="/plan" element={<Planner {...shared}/>}/>}
@@ -654,7 +658,8 @@ function App() {
       <nav ref={bottom} className="mobile-nav" aria-label={t.topNav}>
         {menu.slice(0, 5).map(navItem)}
       </nav>
-      {modal === 'auth' && <AuthDialog update={update} toast={toast} close={close} />}
+      {!loading && !state.user && !modal && intro && <Welcome done={mode=>{storeLocal('entcord:intro',true);setIntro(false);if(mode)open(mode)}}/>}
+      {(modal === 'auth'||modal==='register') && <AuthDialog registerFirst={modal==='register'} update={s=>{update(s);if(s.user?.intake&&!Object.keys(s.user.intake).length)navigate('/')}} toast={toast} close={close} />}
       {modal === 'goal' && (
         <GoalDialog
           subject={selectedTitle(state) || (track ? t.tracks[track].subject : '')}

@@ -196,15 +196,17 @@ export function Directions({ close, track, course }: { close: () => void; track:
 }
 
 export function AuthDialog({
+  registerFirst,
   close,
   update,
   toast,
 }: {
   close: () => void
+  registerFirst?:boolean
   update: PageProps['update']
   toast: PageProps['toast']
 }) {
-  const [method, mode] = useState<'register' | 'login' | 'beta'>('login'),
+  const [method, mode] = useState<'register' | 'login' | 'beta'>(registerFirst?'register':'login'),
     [busy, setBusy] = useState(false),
     [error, fail] = useState(''),
     [show, reveal] = useState(false)
