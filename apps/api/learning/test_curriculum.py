@@ -85,7 +85,10 @@ class CurriculumTests(TestCase):
         topic.save()
         card = Flashcard.objects.create(topic=topic, skill=topic.skills.first(), published=True, front="Q", back="A")
         data = self.client.get("/api/v1/state/").json()
-        self.assertEqual(data["due"], [card.pk])
+        self.assertEqual(data["due"], [])
+        from .models import TopicState
+        TopicState.objects.create(user=beta.user, topic=topic, read=True)
+        self.assertEqual(self.client.get("/api/v1/state/").json()["due"], [card.pk])
         self.version.status = "archived"
         self.version.save()
         replacement = CurriculumVersion.objects.create(subject_id="informatics", code="next", status="active",
@@ -94,7 +97,8 @@ class CurriculumTests(TestCase):
         self.assertIsNotNone(data["user"]["course"])
         self.assertEqual(data["topics"], [])
         self.assertEqual(data["due"], [])
-        response = self.client.post("/api/v1/read/", {"topicId": topic.pk}, content_type="application/json")
+        response = self.client.post("/api/v1/read/", {"topicId": topic.pk}, content_type="application/json",
+                                    HTTP_X_ORBIT_SESSION=data["user"]["session"])
         self.assertEqual(response.status_code, 404)
         CurriculumUnit.objects.create(version=replacement, topic=topic, official_code="01", section_code="01")
         self.assertEqual(self.client.get("/api/v1/state/").json()["due"], [card.pk])

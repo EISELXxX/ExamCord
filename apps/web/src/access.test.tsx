@@ -1,3 +1,5 @@
+import { appKey } from './logic'
+import { maxScore } from './api'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
@@ -86,4 +88,49 @@ describe('subject visibility on the home and exam screens', () => {
     expect(screens('infomat', true)).toContain('Информатика')
     expect(screens('infomat', true)).not.toContain('Доступ закрыт')
   })
+})
+
+it('isolates the selected subject and its local target from the other courses', () => {
+  const user = {
+    id: 18,
+    name: 'Test',
+    email: '',
+    beta: true,
+    staff: false,
+    track: 'chem_bio' as const,
+    subjects: [
+      { code: 'biology', title: 'Биология', group: 'profile' as const, status: 'open' as const },
+      {
+        code: 'reading-literacy',
+        title: 'Грамотность чтения',
+        group: 'common' as const,
+        status: 'soon' as const,
+      },
+    ],
+    course: { subject: 'biology', expiresAt: null },
+    selectedSubject: 'biology',
+  }
+  const state = scopedState({ ...blank, user })
+  expect(state.user?.course?.subject).toBe('biology')
+  const pending = scopedState({ ...state, user: { ...user, selectedSubject: 'reading-literacy' } })
+  expect(pending.user?.course).toBeNull()
+  expect(appKey(state)).not.toBe(appKey(pending))
+  expect(maxScore(pending)).toBe(10)
+  expect(maxScore(state)).toBe(50)
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <Home
+        state={pending}
+        login={noop}
+        update={noop}
+        toast={noop}
+        refresh={async () => {}}
+        editGoal={noop}
+        goal={null}
+        directions={noop}
+      />
+    </MemoryRouter>,
+  )
+  expect(html).toContain('Грамотность чтения')
+  expect(html).not.toMatch(/Информатика|Инфомат|40 заданий|Биология/)
 })

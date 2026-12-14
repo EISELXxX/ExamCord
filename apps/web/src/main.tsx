@@ -1,3 +1,12 @@
+import {Trophy} from 'lucide-react'
+import {Achievements} from './Growth'
+import {awards,unlocked} from './Awards'
+import {SocialShell,FriendsButton,AccountFace} from './Social'
+import { Planner } from './EntPlanner'
+import { Target } from 'lucide-react'
+import { bind, isCurrent, leave, matchesCache, pendingLogout, watchSession } from './session'
+import { Library } from './Library'
+import { LibraryBig } from 'lucide-react'
 import '@fontsource-variable/manrope'
 import './style.css'
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -28,7 +37,17 @@ import {
   ShieldCheck,
   CalendarDays,
 } from 'lucide-react'
-import { blank, getState, post, scopedState, selectedTitle, type State } from './api'
+import {
+  blank,
+  getState,
+  flushLogout,
+  stale,
+  scopedState,
+  selectedSpace,
+  maxScore,
+  selectedTitle,
+  type State,
+} from './api'
 import { appKey, dateKey, fmt, readLocal, storeLocal, type Goal } from './logic'
 import { t } from './ru'
 import { Home, Catalog, Stats, Exam, Empty, TrackPending } from './Pages'
@@ -53,22 +72,42 @@ const menu = [
   ['/cards', t.reviews, Layers],
   ['/exam', t.exam, Timer],
   ['/stats', t.stats, ChartNoAxesColumn],
+  ['/books', t.books, LibraryBig],
   ['/saved', t.saved, Bookmark],
   ['/results', t.results, ClipboardList],
   ['/profile', t.settings, Settings],
+  ['/plan', 'Моя цель ЕНТ', Target],
+  ['/achievements', 'Достижения', Trophy],
 ] as const
 const softTheme = window.matchMedia('(prefers-color-scheme:dark)')
 const offlineKey = 'orbit:offline'
 const scopeKey = 'orbit:account-scope'
 const accountScope = (s: State) =>
-  s.user ? [s.user.id, s.user.track, s.user.course?.subject || 'closed'].join(':') : 'guest'
+  s.user
+    ? [s.user.id, s.user.track, s.user.course?.subject || 'closed-' + (s.user.selectedSubject || '')].join(
+        ':',
+      )
+    : 'guest'
 const cacheFlag = 'orbit-cache'
-const lastTheme = (localStorage.getItem('orbit-theme') || 'system') as Preference
+function forget(key: string) {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    /* blocked storage */
+  }
+}
+const lastTheme = (() => {
+  try {
+    return (localStorage.getItem('orbit-theme') || 'system') as Preference
+  } catch {
+    return 'system' as Preference
+  }
+})()
 const cached = () => readLocal<{ expires: number; state: State } | null>(offlineKey, null)
 
 function saveOffline(data: State) {
   if (!data.user?.course || !readLocal(cacheFlag, false)) {
-    localStorage.removeItem(offlineKey)
+    forget(offlineKey)
     return
   }
   const snapshot = {
@@ -82,7 +121,10 @@ function saveOffline(data: State) {
   }
   const expires = Date.now() + 7 * 86400000
   const until = data.user.course.expiresAt
-  storeLocal(offlineKey, { expires: until ? Math.min(expires, Date.parse(until)) : expires, state: snapshot })
+  return storeLocal(offlineKey, {
+    expires: until ? Math.min(expires, Date.parse(until)) : expires,
+    state: snapshot,
+  })
 }
 
 function App() {
@@ -120,6 +162,7 @@ function App() {
     timer.current = window.setTimeout(() => say(''), 3400)
   }, [])
   const update = useCallback((incoming: State) => {
+    if (!isCurrent()) return
     const s = scopedState(incoming)
     ++tick.current
     const old = snapshot.current
@@ -135,51 +178,93 @@ function App() {
       const key = appKey(s) + 'activity'
       storeLocal(key, [...new Set([...readLocal<string[]>(key, []), dateKey(new Date())])].slice(-365))
     }
-    if (!old.user && s.user && !s.user.beta) {
+    if (!old.user && s.user && !s.user.beta && s.user.track) {
       const guest = readLocal<Goal | null>('orbit:guest:goal', null)
-      if (guest && localStorage.getItem(appKey(s) + 'goal') === null) {
+      if (guest && readLocal(appKey(s) + 'goal', null) === null) {
         storeLocal(appKey(s) + 'goal', guest)
-        localStorage.removeItem('orbit:guest:goal')
+        forget('orbit:guest:goal')
       }
     }
-    if (accountScope(s) !== accountScope(old)) {
-      localStorage.removeItem(offlineKey)
+    if (accountScope(s) !== accountScope(old) || s.user?.session !== old.user?.session) {
+      say('')
+      clearTimeout(timer.current)
+      if (!s.user || (old.user && s.user?.id !== old.user.id)) {
+        forget(cacheFlag)
+        setCache(false)
+      }
+      forget(offlineKey)
       open(null)
       setGoal(readLocal<Goal | null>(appKey(s) + 'goal', null))
     }
+    bind(s.user?.session || '', accountScope(s))
     storeLocal(scopeKey, accountScope(s))
+    if(old.user?.growth && s.user?.growth && old.user.session===s.user.session && old.user.id===s.user.id){
+      const prior=unlocked(old.user.growth)
+      const won=unlocked(s.user.growth).filter(k=>!prior.includes(k))
+      if(won.length) toast('🏆 '+won.map(k=>awards[k][0]).join(' · '))
+    }
     snapshot.current = s
     setState(s)
+    wait(false)
     connected(true)
-    saveOffline(s)
+    if (saveOffline(s) === false) {
+      forget(offlineKey)
+      forget(cacheFlag)
+      setCache(false)
+      toast(t.noStore)
+    }
+  }, [])
+  const clearView = useCallback(() => {
+    ++tick.current
+    snapshot.current = blank
+    setState(blank)
+    setGoal(null)
+    setCache(false)
+    open(null)
+    say('')
+    clearTimeout(timer.current)
+    wait(false)
   }, [])
   const refresh = useCallback(async () => {
     const revision = ++tick.current
     try {
+      if (pendingLogout()) {
+        await flushLogout()
+        if (revision !== tick.current || pendingLogout()) return
+      }
       const s = await getState()
       if (revision === tick.current) update(s)
-    } catch {
-      if (revision !== tick.current) return
+    } catch (error) {
+      if (revision !== tick.current || stale(error)) return
       connected(false)
+      if (pendingLogout() || !(error instanceof Error && error.message === 'offline')) return
       const c = cached()
       if (
         !snapshot.current.user &&
         c &&
         c.expires > Date.now() &&
         readLocal(cacheFlag, false) &&
-        c.state?.user &&
-        readLocal<string>(scopeKey, '') === accountScope(c.state)
+        c.state?.user?.session &&
+        matchesCache(c.state.user.session, accountScope(c.state))
       ) {
         const safe = scopedState(c.state)
+        bind(c.state.user.session, accountScope(c.state))
         setState(safe)
         snapshot.current = safe
       }
-      if (c && (c.expires <= Date.now() || !c.state?.user?.course || !readLocal(scopeKey, '')))
-        localStorage.removeItem(offlineKey)
+      if (c && c.expires <= Date.now()) forget(offlineKey)
     } finally {
-      wait(false)
+      if (revision === tick.current) wait(false)
     }
   }, [update])
+  useLayoutEffect(
+    () =>
+      watchSession(() => {
+        clearView()
+        void refresh()
+      }),
+    [clearView, refresh],
+  )
   useEffect(() => {
     const until = state.user?.course?.expiresAt
     let handle = 0
@@ -196,15 +281,22 @@ function App() {
       else handle = window.setTimeout(checkExpiry, Math.min(remaining, 86400000))
     }
     checkExpiry()
-    window.addEventListener('orbit:access-denied', closeCourse)
+    const denied = () => {
+      forget(offlineKey)
+      forget(cacheFlag)
+      bind('', 'guest')
+      clearView()
+      toast(t.checkAccess)
+    }
+    window.addEventListener('orbit:access-denied', denied)
     return () => {
       clearTimeout(handle)
-      window.removeEventListener('orbit:access-denied', closeCourse)
+      window.removeEventListener('orbit:access-denied', denied)
     }
   }, [state.user?.course?.expiresAt, update, refresh])
   useEffect(() => {
     setGoal(readLocal<Goal | null>(appKey(state) + 'goal', null))
-  }, [state.user?.id])
+  }, [state.user?.id, state.user?.selectedSubject])
   useEffect(() => {
     void refresh()
     const offline = () => connected(false)
@@ -224,15 +316,6 @@ function App() {
       )
         void refresh()
     }
-    const switched = (event: StorageEvent) => {
-      if (event.key !== scopeKey || readLocal(scopeKey, '') === accountScope(snapshot.current)) return
-      wait(true)
-      snapshot.current = blank
-      setState(blank)
-      open(null)
-      void refresh()
-    }
-    window.addEventListener('storage', switched)
     window.addEventListener('beforeinstallprompt', install)
     window.addEventListener('appinstalled', done)
     window.addEventListener('focus', onFocus)
@@ -243,7 +326,6 @@ function App() {
       window.removeEventListener('beforeinstallprompt', install)
       window.removeEventListener('appinstalled', done)
       window.removeEventListener('focus', onFocus)
-      window.removeEventListener('storage', switched)
       window.removeEventListener('online', refresh)
       window.removeEventListener('offline', offline)
       softTheme.removeEventListener('change', change)
@@ -258,7 +340,11 @@ function App() {
     storeLocal('orbit-motion-off', motionOff)
   }, [motionOff])
   useLayoutEffect(() => {
-    localStorage.setItem('orbit-theme', theme)
+    try {
+      localStorage.setItem('orbit-theme', theme)
+    } catch {
+      /* use tab preference */
+    }
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#171821' : '#f8f8fc')
   }, [theme, dark])
@@ -278,27 +364,31 @@ function App() {
   const shared = { state, update, refresh, toast, login }
   const track = state.user?.track
   const course = !!state.user?.course
-  const editGoal = () => open('goal'),
+  const space = selectedSpace(state)
+  const plan=state.user?.planner
+  const slot=plan?.rows.findIndex(row=>row.code===space?.code)??-1
+  const activePlan=slot>=0?plan?.plan:null
+  const shownGoal=activePlan?{score:activePlan.scores[slot],date:activePlan.date}:goal
+  const editGoal = () => activePlan?navigate('/plan'):open('goal'),
     directions = () => open('directions')
-  const screen = { ...shared, goal, editGoal, directions }
+  const screen = { ...shared, goal:shownGoal, editGoal, directions }
   function changeGoal(g: Goal | null) {
     if (!storeLocal(appKey(state) + 'goal', g)) return toast(t.noStore)
     setGoal(g)
     close()
     toast(g ? t.goalSaved : t.goalRemoved)
   }
-  async function logout() {
-    try {
-      const guest = await post<State>('auth/logout/', {})
-      localStorage.removeItem(offlineKey)
-      localStorage.removeItem(cacheFlag)
-      setCache(false)
-      update(guest)
-      navigate('/')
-      toast(t.loggedOut)
-    } catch {
-      toast(t.offline)
-    }
+  function logout() {
+    if (!isCurrent()) return
+    leave()
+    forget(offlineKey)
+    forget(cacheFlag)
+    forget(scopeKey)
+    clearView()
+    connected(false)
+    navigate('/', { replace: true })
+    toast(t.loggedOut)
+    void refresh()
   }
   async function install() {
     if (installed) return toast(t.installed)
@@ -311,7 +401,7 @@ function App() {
     prompt(null)
   }
   const section = menu.find(([p]) => pathname === p)
-  const title = pathname === '/profile' ? t.profile : section?.[1]
+  const title = pathname.startsWith('/books/') ? t.books : pathname === '/profile' ? t.profile : section?.[1]
   const learnHeader = /^\/(cards|results|lesson|play)(\/|$)/.test(pathname)
   useEffect(() => {
     document.title = (title || t.description) + ' · ' + t.brand
@@ -334,6 +424,7 @@ function App() {
     )
   }
   return (
+    <SocialShell key={state.user?.session||'guest'} id={state.user?.id} name={state.user?.name} path={pathname} connected={connection} exam={state.active?.mode==='exam'}>
     <div className="layout">
       <button
         aria-label={t.close}
@@ -354,8 +445,10 @@ function App() {
         </div>
         <nav aria-label={t.topNav}>
           {menu.slice(0, 5).map(navItem)}
+          {state.user?.planner && navItem(menu[9])}
+          {state.user && navItem(menu[10])}
           <hr />
-          {menu.slice(5, 7).map(navItem)}
+          {menu.slice(course && state.user?.course?.subject === 'informatics' ? 5 : 6, 8).map(navItem)}
         </nav>
         <div className="nav-end">
           {state.user?.staff && (
@@ -376,7 +469,7 @@ function App() {
               {t.installTitle}
             </button>
           )}
-          {navItem(menu[7])}
+          {navItem(menu[8])}
           <hr />
           <button
             className="user-link"
@@ -385,9 +478,7 @@ function App() {
               state.user ? navigate('/profile') : login()
             }}
           >
-            <span className="avatar">
-              {state.user ? state.user.name.slice(0, 1).toUpperCase() : <UserRound size={21} />}
-            </span>
+            <AccountFace fallback={state.user ? state.user.name.slice(0, 1).toUpperCase() : <UserRound size={21} />}/>
             <span>
               <strong>{state.user?.name || t.guest}</strong>
               <small>
@@ -421,6 +512,7 @@ function App() {
               </h1>
             )}
             <div className="top-actions">
+              <FriendsButton/>
               <span className="date">
                 <CalendarDays size={17} />
                 {fmt(new Date(), { day: 'numeric', month: 'long', year: 'numeric' }).replace(' г.', '')}
@@ -428,11 +520,17 @@ function App() {
               {!loading && (
                 <button
                   className="direction"
+                  aria-haspopup={track ? 'dialog' : undefined}
+                  aria-label={
+                    track
+                      ? t.subjectsLink + ' · ' + (selectedTitle(state) || t.tracks[track].short)
+                      : undefined
+                  }
                   aria-expanded={modal === 'directions'}
                   onClick={track ? directions : state.user ? () => navigate('/profile') : login}
                 >
                   <GraduationCap size={19} />
-                  {state.user?.founderSubjects ? (
+                  {space || state.user?.founderSubjects ? (
                     <span className="current-subject">{selectedTitle(state) || t.subjectsLink}</span>
                   ) : track ? (
                     t.tracks[track].short
@@ -457,10 +555,11 @@ function App() {
           {!connection && (
             <div role="status" className="notice">
               <CloudOff size={19} />
-              {t.offline}
+              {pendingLogout() ? t.exitPending : t.offline}
               <button onClick={() => void refresh()}>{t.reconnect}</button>
             </div>
           )}
+          {state.user && <ReviewSync key={accountScope(state)} {...shared} />}
           {newVersion && (
             <div className="notice">
               {state.active ? t.updateHint : t.appReady}
@@ -472,12 +571,16 @@ function App() {
               <Orbit />
             </div>
           ) : (
-            <section key={accountScope(state) + pathname} className="page-enter">
-              {course && connection && <ReviewSync {...shared} />}
+            <section key={accountScope(state) + state.user?.session + pathname} className="page-enter">
               <Routes>
+                {state.user && <Route path="/achievements" element={<Achievements state={state}/>}/>}
+                {state.user?.planner && <Route path="/plan" element={<Planner {...shared}/>}/>}
                 <Route path="/" element={<Home {...screen} />} />
                 {course ? (
                   <>
+                    {state.user?.course?.subject === 'informatics' && (
+                      <Route path="/books/:id?" element={<Library />} />
+                    )}
                     <Route path="/learn" element={<Catalog {...screen} />} />
                     <Route path="/saved" element={<Catalog {...screen} savedOnly />} />
                     <Route path="/lesson/:id" element={<LessonPage {...shared} />} />
@@ -488,20 +591,30 @@ function App() {
                     <Route path="/stats" element={<Stats {...shared} />} />
                   </>
                 ) : (
-                  ['learn', 'saved', 'lesson', 'cards', 'play', 'exam', 'results', 'stats'].map((path) => (
-                    <Route
-                      key={path}
-                      path={'/' + path + '/*'}
-                      element={<TrackPending track={track} path={pathname} login={login} />}
-                    />
-                  ))
+                  ['books', 'learn', 'saved', 'lesson', 'cards', 'play', 'exam', 'results', 'stats'].map(
+                    (path) => (
+                      <Route
+                        key={path}
+                        path={'/' + path + '/*'}
+                        element={
+                          <TrackPending
+                            track={track}
+                            path={pathname}
+                            login={login}
+                            space={space}
+                            directions={directions}
+                          />
+                        }
+                      />
+                    ),
+                  )
                 )}
                 <Route
                   path="/profile"
                   element={
                     <Profile
                       {...shared}
-                      goal={goal}
+                      goal={shownGoal}
                       editGoal={editGoal}
                       theme={theme}
                       setTheme={setTheme}
@@ -511,9 +624,14 @@ function App() {
                       install={install}
                       cache={cache}
                       setCache={(v) => {
+                        if (!v) forget(offlineKey)
+                        if (!storeLocal(cacheFlag, v) || saveOffline(state) === false) {
+                          forget(cacheFlag)
+                          forget(offlineKey)
+                          setCache(false)
+                          return toast(t.noStore)
+                        }
                         setCache(v)
-                        storeLocal(cacheFlag, v)
-                        saveOffline(state)
                         if (!v) toast(t.cacheCleared)
                       }}
                     />
@@ -541,6 +659,7 @@ function App() {
       {modal === 'goal' && (
         <GoalDialog
           subject={selectedTitle(state) || (track ? t.tracks[track].subject : '')}
+          maximum={maxScore(state)}
           goal={goal}
           save={changeGoal}
           close={close}
@@ -548,19 +667,15 @@ function App() {
       )}
       {modal === 'directions' &&
         track &&
-        (state.user?.founderSubjects ? (
+        (state.user?.subjects?.length || state.user?.founderSubjects ? (
           <SubjectPicker
             state={state}
             close={close}
             select={(next) => {
-              if (
-                readLocal(scopeKey, '') !== accountScope(snapshot.current) ||
-                snapshot.current.user?.id !== next.user?.id
-              )
-                return
+              if (!isCurrent() || snapshot.current.user?.id !== next.user?.id) return
               update(next)
               close()
-              if (/^\/(lesson|play|cards|results)\//.test(pathname)) navigate('/learn')
+              navigate('/', { replace: true })
             }}
           />
         ) : (
@@ -579,7 +694,7 @@ function App() {
           {message}
         </div>
       )}
-    </div>
+    </div></SocialShell>
   )
 }
 

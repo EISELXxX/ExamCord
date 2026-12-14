@@ -225,7 +225,14 @@ class ImportTests(Files, ReleaseFixture, TestCase):
         self.client.force_login(m.BetaAccess.issue("Student", "infomat")[0].user)
         self.assertEqual(self.client.get(url).status_code, 302)
         topic = self.client.get("/api/v1/state/").json()["topics"][0]
-        self.assertEqual((topic["body"], len(topic["cards"]), topic["quizCount"]), ("Проверенный текст", 1, 1))
+        self.assertEqual((topic["body"], len(topic["cards"]), topic["quizCount"]), ("Проверенный текст", 1, 0))
+        with m._publication_writes():
+            for index in range(4):
+                data = self.question.copy()
+                data.pop("skill")
+                data.update(text=f"Quiz {index}", family=f"extra-{index}")
+                m.Question.objects.create(topic=self.topic, skill_id=self.skill, **data)
+        self.client.defaults["HTTP_X_ORBIT_SESSION"] = self.client.get("/api/v1/state/").json()["user"]["session"]
         attempt = self.client.post("/api/v1/attempts/start/", {"topicId": self.topic.pk, "mode": "quiz"},
                                    content_type="application/json").json()
         self.assertEqual(attempt["questions"][0]["text"], "Пример")
@@ -264,6 +271,21 @@ class ImportTests(Files, ReleaseFixture, TestCase):
         self.assertFalse(result["complete"])
         self.assertEqual(result["total"]["cer"], .2)
         self.assertEqual(result["groups"]["kk"]["status"], "unverified")
+
+    def test_benchmark_requires_real_ocr_and_observed_time(self):
+        from .ingest.benchmark import evaluate, performance
+        file = self.report["files"][0]
+        page = file["pages"][0]
+        row = {"sha256": file["sha256"], "page": 1, "class": "code", "text": "x"}
+        page.update(engine="pdf")
+        with self.assertRaises(ValueError):
+            evaluate(self.report, [row])
+        page.update(engine="tesseract", text="x", review=False)
+        self.assertEqual(performance({"files": [file, file]})["pages"], 1)
+        for value in (0, True, -1):
+            with self.assertRaises(ValueError):
+                evaluate(self.report, [dict(row, minutes=value)])
+        self.assertIsNone(evaluate(self.report, [row])["total"]["minutes"])
 
     def test_manual_conflict_rolls_back_whole_batch(self):
         self.run_import()

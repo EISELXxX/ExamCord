@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 from django.utils import timezone
 
-from learning.access import COURSE, TRACK_SUBJECTS, track_for
+from learning.access import TRACK_SUBJECTS, subjects_for, track_for
 from learning.models import StudentTrack, Subject, SubjectAccess
 
 
@@ -52,7 +52,7 @@ class Command(BaseCommand):
             if assigned and track and assigned != track:
                 raise CommandError("Пара уже назначена. Менять её этой командой нельзя.")
             track = assigned or track
-            if subject != COURSE or subject not in TRACK_SUBJECTS.get(track, ()):
+            if subject not in subjects_for(track):
                 raise CommandError("Проверьте направление и предмет.")
             if not Subject.objects.filter(pk=subject, available=True, curricula__status="active").exists():
                 raise CommandError("Курс по этому предмету пока закрыт.")

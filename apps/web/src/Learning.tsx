@@ -1,3 +1,6 @@
+import { capture, canDeliver } from './session'
+import { enqueue, inspect, drain, type ReviewEvent } from './outbox'
+import { stale } from './api'
 import { Rich } from './Rich'
 import { LessonMaterials } from './LessonMaterials'
 import { useLayoutEffect, useEffect, useRef, useState } from 'react'
@@ -124,28 +127,26 @@ function Waiting() {
   return <LoaderCircle aria-hidden size={18} className="lr-spin" />
 }
 
-function LessonActions({ topic }: { topic: Topic }) {
+function LessonActions({ topic,history }: { topic: Topic;history:Result[] }) {
   const choices = [
     { key: 'cards', label: t.cards, icon: Layers, count: topic.cards.length, to: '/cards/' + topic.id },
-    {
-      key: 'quiz',
-      label: t.quiz,
-      icon: Zap,
-      count: Math.min(5, topic.quizCount),
-      to: '/play/quiz/' + topic.id,
-    },
+    ...Array.from({length:Math.max(1,Math.floor(topic.quizCount/5))},(_,i)=>({
+      key:'quiz',label:t.quiz+' '+(i+1), icon:Zap, count:topic.quizCount>=5?5:0,
+      to:'/play/quiz/'+topic.id+(i?'?form='+(i+1):'')
+    })),
     {
       key: 'test',
       label: t.test,
       icon: ListChecks,
-      count: Math.min(20, topic.testCount),
+      count: Math.min(10, topic.testCount),
       to: '/play/test/' + topic.id,
     },
   ]
   return (
     <aside className="panel lr-lesson-actions">
       <h2>{t.practice}</h2>
-      {choices.map(({ key, label, icon: Icon, count, to }) => {
+      {choices.map(({ key, label, icon: Icon, count, to },index) => {
+        const last=history.find(r=>r.topicId===topic.id && r.mode===key && r.purpose==='practice' && r.form===(key==='quiz'?index:1))
         const row = (
           <>
             <span className={'lr-mini is-' + key}>
@@ -154,18 +155,18 @@ function LessonActions({ topic }: { topic: Topic }) {
             <span>
               {label}
               <small>
-                {count ? (key === 'cards' ? t.cardCount(count) : t.questionCount(count)) : t.later}
+                {last ? t.lastScore(last.score,last.maxScore) : count ? (key === 'cards' ? t.cardCount(count) : t.questionCount(count)) : t.later}
               </small>
             </span>
             {count > 0 && <ChevronRight size={17} />}
           </>
         )
         return count > 0 ? (
-          <Link key={key} className="lr-select-row" to={to}>
+          <Link key={to} className="lr-select-row" to={to}>
             {row}
           </Link>
         ) : (
-          <div key={key} className="lr-select-row is-disabled">
+          <div key={to} className="lr-select-row is-disabled">
             {row}
           </div>
         )
@@ -193,9 +194,9 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
     if (busy) return
     setBusy(true)
     try {
-      update(await post<State>(action + '/', { topicId }))
+      update(await post<State>(action + '/', { topicId, saved:action==='bookmark'?!saved:undefined }))
     } catch (err) {
-      toast(errorText(err))
+      if (!stale(err)) toast(errorText(err))
     } finally {
       setBusy(false)
     }
@@ -242,83 +243,93 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
             )}
           </LessonMaterials>
         </article>
-        <LessonActions topic={topic} />
+        <LessonActions topic={topic} history={state.history} />
       </div>
     </div>
   )
 }
 
-type ReviewEvent = { eventId: string; cardId: number; rating: number; at: string; subject?: string }
-const queuePrefix = (uid: number) => 'ent.review.v1.' + uid + '.'
-function queued(uid: number, subject: string) {
-  const events: ReviewEvent[] = []
-  try {
-    const prefix = queuePrefix(uid)
-    for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(prefix)) continue
-      const value = localStorage.getItem(key)
-      if (!value) continue
-      const item = JSON.parse(value) as ReviewEvent
-      if ((item.subject ?? 'informatics') === subject) events.push(item)
-    }
-  } catch {
-    /* Browser storage can be unavailable in a private tab. */
-  }
-  return events.sort((a, b) => a.at.localeCompare(b.at) || a.eventId.localeCompare(b.eventId))
-}
-
 export function ReviewSync({ state, refresh, toast }: PageProps) {
   const uid = state.user?.id
   const subject = state.user?.course?.subject
-  const callbacks = useRef({ refresh, toast })
+  const [reason, setReason] = useState('')
+  const [, render] = useState(0)
   useEffect(() => {
-    callbacks.current = { refresh, toast }
-  }, [refresh, toast])
-  useEffect(() => {
-    if (uid == null || !subject) return
-    let cancelled = false
-    let running = false
-    const sync = async () => {
-      if (running || !navigator.onLine || cancelled) return
+    if (!uid) return
+    const valid = capture()
+    let cancelled = false,
+      running = false,
+      again = false
+    const alive = () => !cancelled && valid()
+    async function sync() {
+      if (!alive() || !uid) return
+      render((i) => i + 1)
+      if (!subject || !navigator.onLine) return
+      if (running) {
+        again = true
+        return
+      }
       running = true
-      let sent = 0
       try {
-        for (const item of queued(uid, subject)) {
-          if (cancelled) break
-          try {
-            await post<State>('review/', { ...item, subject, ownerId: uid })
-            localStorage.removeItem(queuePrefix(uid) + item.eventId)
-            sent++
-          } catch (e) {
-            if (e instanceof Error && ['invalid', 'empty'].includes(e.message)) {
-              // An archived card cannot be scheduled. Keep other pending cards moving.
-              localStorage.removeItem(queuePrefix(uid) + item.eventId)
-              callbacks.current.toast(t.archived)
-              continue
-            }
-            break
-          }
+        const result = await drain(uid, subject, alive)
+        if (!alive()) return
+        setReason(result.reason)
+        if (result.sent) {
+          await refresh()
+          if (alive() && !result.reason) toast(t.syncDone)
         }
-        if (sent && !cancelled) {
-          await callbacks.current.refresh()
-          callbacks.current.toast(t.syncDone)
-        }
-      } catch {
-        /* A later focus or reconnect will refresh state. */
       } finally {
         running = false
+        if (alive()) {
+          render((i) => i + 1)
+          if (again) {
+            again = false
+            void sync()
+          }
+        }
       }
     }
+    const changed = (e: StorageEvent) => {
+      if (!e.key?.startsWith('ent.review.v1.' + uid + '.') || !alive()) return
+      render((i) => i + 1)
+      if (!e.newValue) void refresh()
+    }
+    const events = ['online', 'focus', 'orbit:queued']
+    window.addEventListener('storage', changed)
+    for (const name of events) window.addEventListener(name, sync)
+    const timer = window.setInterval(() => {
+      if (inspect(uid).rows.some((x) => x.status === 'pending' && x.subject === subject)) void sync()
+    }, 60000)
     void sync()
-    window.addEventListener('online', sync)
-    window.addEventListener('focus', sync)
     return () => {
       cancelled = true
-      window.removeEventListener('online', sync)
-      window.removeEventListener('focus', sync)
+      window.clearInterval(timer)
+      window.removeEventListener('storage', changed)
+      for (const name of events) window.removeEventListener(name, sync)
     }
-  }, [uid, subject])
-  return null
+  }, [uid, subject, refresh, toast, state.user?.session])
+  if (!uid) return null
+  const { rows, blocked, damaged } = inspect(uid)
+  if (!rows.length && !damaged && !blocked) return null
+  const pending = rows.filter((x) => x.status === 'pending' && x.subject === subject).length
+  const codes = new Set(rows.map((x) => x.reason).filter(Boolean))
+  if (damaged) codes.add('invalid')
+  if (blocked) codes.add('storage')
+  if (reason) codes.add(reason)
+  if (rows.some((x) => x.subject !== subject)) codes.add('other')
+  return (
+    <div className="notice review-status" role="status">
+      <span>
+        {t.unsent(rows.length + damaged)}{' '}
+        {Array.from(codes)
+          .map((code) => t.delivery[code as keyof typeof t.delivery] || t.delivery.invalid)
+          .join(' ')}
+      </span>
+      {pending > 0 && (
+        <button onClick={() => window.dispatchEvent(new Event('orbit:queued'))}>{t.retry}</button>
+      )}
+    </div>
+  )
 }
 
 type CardWithTopic = Topic['cards'][number] & { topic: string }
@@ -340,6 +351,7 @@ function Deck({
 } & Pick<PageProps, 'update' | 'toast'>) {
   // Freeze the order for this session. Each accepted review changes the server's due list.
   const [deck] = useState(cards)
+  const [valid] = useState(() => capture())
   const [index, setIndex] = useState(0)
   const [back, setBack] = useState(false)
   const [retreat, setRetreat] = useState(false)
@@ -360,34 +372,29 @@ function Deck({
     setRetreat(delta < 0)
     setIndex((i) => Math.max(i + delta, 0))
   }
-  async function rate(rating: number) {
+  function rate(rating: number) {
     if (busy || !owner || !review || !back) return
     setBusy(true)
     const event: ReviewEvent = {
       subject,
       cardId: card.id,
+      revision:card.revision,
       rating,
       eventId: crypto.randomUUID(),
       at: new Date().toISOString(),
     }
-    try {
-      if (!navigator.onLine || queued(owner, subject).length > 0) throw Error('offline')
-      update(await post<State>('review/', { ...event, ownerId: owner }))
-    } catch (err) {
-      if (!(err instanceof Error && err.message === 'offline')) {
-        toast(errorText(err))
-        return
-      }
-      try {
-        localStorage.setItem(queuePrefix(owner) + event.eventId, JSON.stringify(event))
-        toast(t.syncLater)
-      } catch {
-        toast(t.noSpace)
-        return
-      }
-    } finally {
+    if (!valid() || !canDeliver(owner, subject)) {
       setBusy(false)
+      return
     }
+    if (!enqueue(owner, event)) {
+      setBusy(false)
+      toast(t.noSpace)
+      return
+    }
+    window.dispatchEvent(new Event('orbit:queued'))
+    if (!navigator.onLine) toast(t.syncLater)
+    setBusy(false)
     move(1)
   }
   return (
@@ -478,7 +485,13 @@ function CardCollection({ topicId, state, toast, update, login }: PageProps & { 
   const [finished, setFinished] = useState(false)
   const owner = state.user?.id
   const subject = state.user?.course?.subject ?? ''
-  const pending = new Set(owner ? queued(owner, subject).map((item) => item.cardId) : [])
+  const pending = new Set(
+    owner
+      ? inspect(owner)
+          .rows.filter((r) => r.subject === subject && r.status === 'pending')
+          .map((item) => item.cardId)
+      : [],
+  )
   const topics = state.topics.filter((v) => topicId === null || topicId === v.id)
   const cards = topics.flatMap((topic) => topic.cards.map((card) => ({ ...card, topic: topic.title })))
   const byId = new Map(cards.map((c) => [c.id, c]))
@@ -501,6 +514,15 @@ function CardCollection({ topicId, state, toast, update, login }: PageProps & { 
           </button>
         }
       />
+      {!running && state.dailyLimit!==undefined && <section className="panel inset">
+        <label className="pair">{t.dailyLimit}
+          <select value={state.dailyLimit} onChange={async e=>{
+            try{update(await post<State>('cards/limit/',{limit:Number(e.currentTarget.value)}))}
+            catch(err){if(!stale(err))toast(errorText(err))}
+          }}>{Array.from({length:21},(_,n)=><option key={n} value={n}>{n}</option>)}</select>
+        </label>
+        <p className="subtle">{t.cardBudget(state.repeatCount??0,state.introduced??0,state.newAvailable??0)}</p>
+      </section>}
       {cards.length > 0 && (
         <Choices active={all} className="lr-toggle">
           <button aria-pressed={!all} onClick={() => switchView(false)}>
@@ -731,7 +753,7 @@ function Options({
   )
 }
 
-const routeFor = ({ topicId, mode }: Play) => '/play/' + mode + (topicId ? '/' + topicId : '')
+const routeFor = ({ topicId, mode, form }: Play) => '/play/' + mode + (topicId ? '/' + topicId : '') + (form && form>1?'?form='+form:'')
 
 export function PlayPage(props: PageProps) {
   const { mode, id } = useParams()
@@ -759,7 +781,9 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
   const { active, user } = state
   const topic = state.topics.find((v) => v.id === topicId)
   const exam = mode === 'exam'
-  const available = exam ? state.examReady : topic && (mode === 'quiz' ? topic.quizCount : topic.testCount)
+  const mini=mode==='test' && topicId===null
+  const form=Number(new URLSearchParams(location.search).get('form')??1)
+  const available = mini?state.miniReady:exam ? state.examReady : topic && (mode === 'quiz' ? topic.quizCount>=5*form : topic.testCount)
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [requested, setRequested] = useState(Boolean(exam && location.state?.startExam))
@@ -773,7 +797,7 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
     let stale = false
     setBusy(true)
     setFailure('')
-    inflight.current ??= post<Play>('attempts/start/', { mode, topicId: topicId ?? undefined })
+    inflight.current ??= post<Play>('attempts/start/', { mode, form, purpose:mini?'mini':undefined,topicId: topicId ?? undefined })
     inflight.current
       .then((play) => {
         if (stale) return
@@ -781,7 +805,7 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
         if (location.state?.startExam) navigate(routeFor(play), { replace: true, state: null })
       })
       .catch((e) => {
-        if (!stale) setFailure(errorText(e))
+        if (!stale && !(e instanceof Error && e.message === 'stale')) setFailure(errorText(e))
       })
       .finally(() => {
         if (stale) return
@@ -792,16 +816,16 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
     return () => {
       stale = true
     }
-  }, [requested, active, user?.id, mode, topicId, !!available, location.state?.startExam, navigate])
+  }, [requested, active, user?.id, mode, form,mini,topicId, !!available, location.state?.startExam, navigate])
 
-  if (active && active.mode === mode && active.topicId === topicId) {
+  if (active && active.mode === mode && active.topicId === topicId && (active.form??1)===form) {
     return <Session key={active.id} {...props} play={active} />
   }
   const back = exam ? '/exam' : topic ? '/lesson/' + topicId : '/learn'
   return (
     <div className="lr-page">
       <Back to={back}>{exam ? t.backExam : topic ? t.backLesson : t.learn}</Back>
-      <Heading title={t[mode]} detail={topic?.title} />
+      <Heading title={mini?t.mini:mode==='quiz'?t.quiz+' '+form:t[mode]} detail={topic?.title} />
       {active ? (
         <Blank icon="play" title={t.active} text={t.activeHint}>
           <Link className="btn primary" to={routeFor(active)}>
@@ -814,8 +838,8 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
       ) : (
         <Blank
           icon="play"
-          title={exam ? t.examReady : topic!.title}
-          text={!user ? t.needAccount : exam ? t.timed : mode === 'quiz' ? t.quizHint : t.testHint}
+          title={mini?t.miniTitle:exam ? t.examReady : topic!.title}
+          text={!user ? t.needAccount : mini?t.miniHint:exam ? t.timed : mode === 'quiz' ? t.quizHint : t.testHint}
         >
           {failure && (
             <div className="lr-error" role="alert">
@@ -906,6 +930,7 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
       if (response.feedback) active.feedback = { ...play.feedback, [q.id]: response.feedback }
       update({ ...state, active })
     } catch (error) {
+      if (stale(error)) return
       if (error instanceof Error && error.message === 'expired') setSeconds(0)
       setProblem(error instanceof Error && error.message === 'offline' ? t.saveFailed : errorText(error))
       setFailed(true)
@@ -929,8 +954,9 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
       const history = [result, ...state.history.filter((v) => v.id !== result.id)]
       navigate('/results/' + result.id, { replace: true })
       update({ ...state, active: null, history })
-      if (mode === 'exam') void refresh()
+      void refresh()
     } catch (e) {
+      if (stale(e)) return
       submitted.current = false
       setProblem(errorText(e))
       setFinishing(false)
@@ -981,7 +1007,7 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
     <div className="lr-page" ref={top} tabIndex={-1}>
       <div className="lr-line lr-session-head">
         <div>
-          <span className="eyebrow">{t[mode]}</span>
+          <span className="eyebrow">{play.purpose==='mini'?t.mini:t[mode]}</span>
           <h1>{play.title}</h1>
         </div>
         {seconds !== null && (
@@ -1150,7 +1176,7 @@ function HistoryList({ history }: { history: Result[] }) {
             <span>
               {result.title}
               <small>
-                {t[result.mode]} · {t.date(result.finishedAt)}
+                {result.purpose==='mini'?t.mini:t[result.mode]} · {t.date(result.finishedAt)}
                 {result.originalScore !== undefined && ' · ' + t.correctedKey}
               </small>
             </span>
@@ -1174,7 +1200,7 @@ function Breakdown({ result }: { result: Result }) {
       <Back to="/results">{t.results}</Back>
       <Heading
         title={result.title}
-        detail={t[result.mode] + ' · ' + t.date(result.finishedAt)}
+        detail={(result.purpose==='mini'?t.mini:t[result.mode]) + ' · ' + t.date(result.finishedAt)}
         action={
           <Link className="btn" to="/stats">
             {t.stats}

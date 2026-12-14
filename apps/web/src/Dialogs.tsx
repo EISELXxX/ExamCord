@@ -1,3 +1,6 @@
+import {SocialProfile,AccountFace} from './Social'
+import { SubjectIcon, spaceStatus } from './Subjects'
+import { stale, maxScore, type SubjectChoice } from './api'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Choices, usePopup, useFormResize } from './motion'
 import { Link } from 'react-router-dom'
@@ -46,16 +49,18 @@ export function Dialog({
 
 export function GoalDialog({
   subject,
+  maximum,
   close,
   goal,
   save,
 }: {
   subject: string
+  maximum: number
   close: () => void
   goal: Goal | null
   save: (g: Goal | null) => void
 }) {
-  const [points, change] = useState(goal?.score ?? 40)
+  const [points, change] = useState(Math.min(maximum, goal?.score ?? Math.round(maximum * 0.8)))
   return (
     <Dialog title={goal ? t.goalEdit : t.setGoal} close={close}>
       <form
@@ -68,7 +73,7 @@ export function GoalDialog({
         <div className="target-head">
           <div>
             <b>{t.goalScore(subject)}</b>
-            <small>{t.targetHelp}</small>
+            <small>{t.targetHelp(maximum)}</small>
           </div>
           <strong key={points}>{points}</strong>
         </div>
@@ -76,7 +81,7 @@ export function GoalDialog({
           type="range"
           aria-label={t.goalScore(subject)}
           min="1"
-          max="50"
+          max={maximum}
           step="1"
           value={points}
           onChange={(e) => change(Number(e.target.value))}
@@ -115,7 +120,11 @@ export function SubjectPicker({
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const current = state.user?.course?.subject
+  const current = state.user?.selectedSubject ?? state.user?.course?.subject
+  const choices: SubjectChoice[] =
+    state.user?.subjects ??
+    state.user?.founderSubjects?.map((s) => ({ ...s, group: 'other' as const, status: 'open' as const })) ??
+    []
   async function choose(subject: string) {
     if (busy) return
     if (subject === current) return close()
@@ -123,33 +132,39 @@ export function SubjectPicker({
     setError('')
     try {
       select(await post<State>('subject/', { subject, ownerId: state.user?.id }))
-    } catch {
-      setError(t.subjectUnavailable)
+    } catch (e) {
+      if (!stale(e)) setError(t.subjectUnavailable)
     } finally {
       setBusy(false)
     }
   }
   return (
     <Dialog title={t.subjectsLink} close={close}>
-      <div className="dir-selected">
-        <GraduationCap />
-        <div>
-          <strong>{t.founder}</strong>
-          <small>{t.founderPair}</small>
-        </div>
-      </div>
-      <div className="subject-picker">
-        {state.user?.founderSubjects?.map(({ code, title }) => (
-          <button
-            key={code}
-            aria-pressed={code === current}
-            disabled={busy}
-            onClick={() => void choose(code)}
-          >
-            {title}
-            {code === current ? <Check size={18} /> : <ChevronRight size={16} />}
-          </button>
-        ))}
+      <div className="space-picker">
+        {(['profile', 'common', 'other'] as const).map((group) => {
+          const rows = choices.filter((s) => s.group === group)
+          if (!rows.length) return null
+          return (
+            <section key={group}>
+              <h3>{t.spaceGroups[group]}</h3>
+              {rows.map((s) => (
+                <button
+                  key={s.code}
+                  aria-pressed={s.code === current}
+                  disabled={busy}
+                  onClick={() => void choose(s.code)}
+                >
+                  <SubjectIcon code={s.code} />
+                  <span>
+                    <strong>{s.title}</strong>
+                    <small>{spaceStatus(s)}</small>
+                  </span>
+                  {s.code === current ? <Check size={19} /> : <ChevronRight size={16} />}
+                </button>
+              ))}
+            </section>
+          )
+        })}
       </div>
       {error && <p role="alert">{error}</p>}
     </Dialog>
@@ -213,11 +228,12 @@ export function AuthDialog({
       close()
       toast(t.welcome + ', ' + account.user?.name + '!')
     } catch (e) {
+      if (stale(e)) return
       const code = (e as Error).message
       fail(
         code === 'offline'
           ? t.offline
-          : code === 'forbidden'
+          : code === 'forbidden' || code === 'rate_limit'
             ? t.authWait
             : beta
               ? t.betaError
@@ -349,17 +365,18 @@ export function Profile(
       p.update(await post<State>('profile/', { name: new FormData(e.currentTarget).get('name') }))
       edit(false)
       p.toast(t.savedProfile)
-    } catch {
-      p.toast(t.err)
+    } catch (e) {
+      if (!stale(e)) p.toast(t.err)
     } finally {
       setBusy(false)
     }
   }
   return (
     <div className="page-flow">
+      {user && <SocialProfile/>}
       <section className="panel inset">
         <div className="identity">
-          <span className="avatar big">{(user?.name || t.guest).slice(0, 1).toUpperCase()}</span>
+          <AccountFace fallback={(user?.name || t.guest).slice(0, 1).toUpperCase()}/>
           <div>
             <h2>{user?.name || t.guest}</h2>
             <small>
@@ -399,9 +416,11 @@ export function Profile(
         )}
         <button className="pair" onClick={p.editGoal}>
           <Target />
-          <span>{t.goal}</span>
+          <span>{selectedTitle(p.state) || t.goal}</span>
           <strong>
-            {p.goal ? p.goal.score + '/50 · ' + fmt(new Date(p.goal.date + 'T12:00:00')) : t.notSet}
+            {p.goal
+              ? p.goal.score + '/' + maxScore(p.state) + (p.goal.date?' · ' + fmt(new Date(p.goal.date + 'T12:00:00')):'')
+              : t.notSet}
           </strong>
           <ChevronRight />
         </button>
@@ -460,7 +479,7 @@ export function Profile(
           <b>{user?.founderSubjects ? t.founder : user?.beta ? t.beta : t.free}</b>
           {user && (
             <Link className="text-link" to="/learn">
-              {user.course ? selectedTitle(p.state) || t.subject : t.subjects}
+              {selectedTitle(p.state) || t.subjects}
             </Link>
           )}
         </div>
@@ -473,9 +492,11 @@ export function Profile(
                 ? t.inviteHint
                 : user.course
                   ? t.freeHint
-                  : user.track === 'infomat'
-                    ? t.closedHint
-                    : t.preparingHint}
+                  : p.state.user?.subjects?.find((s) => s.code === user.selectedSubject)?.status === 'soon'
+                    ? t.comingCourse
+                    : user.track === 'infomat'
+                      ? t.closedHint
+                      : t.preparingHint}
         </div>
       </section>
       {user && (

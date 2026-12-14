@@ -8,6 +8,7 @@ from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
+from .views import session_tag
 from .models import (Attempt, BetaAccess, ContentRevision, CurriculumVersion, Flashcard, LocalSetup,
                      Question, Review, Topic)
 from .assessment import points, level
@@ -105,7 +106,8 @@ class EndpointTests(TestCase):
         return self.client.get("/api/v1/state/").json()
 
     def post(self, route, expected=200, **payload):
-        r = self.client.post(f"/api/v1/{route}/", payload, content_type="application/json")
+        r = self.client.post(f"/api/v1/{route}/", payload, content_type="application/json",
+                             HTTP_X_ORBIT_SESSION=session_tag(self.client.session.session_key))
         self.assertEqual(r.status_code, expected, r.content[:200])
         return r.json()
 
@@ -134,10 +136,12 @@ class EndpointTests(TestCase):
         access, token = BetaAccess.issue("Tester", "infomat")
         card = self.card()
         q = self.question()
+        for i in range(4):
+            self.question(text=f"Quiz {i}")
         opened = self.post("auth/beta", code=token)
         self.assertEqual(opened["user"]["course"]["subject"], "informatics")
         attempt = self.post("attempts/start", mode="quiz", topicId=self.topic.pk)
-        self.post("bookmark", topicId=self.topic.pk)
+        self.post("bookmark", topicId=self.topic.pk, saved=True)
         now = timezone.now()
         for status, start, end in [
             ("active", -2, -1), ("active", 1, 2), ("revoked", -1, 2),
@@ -197,7 +201,9 @@ class EndpointTests(TestCase):
         self.post("attempts/start", 409, mode="quiz", topicId=self.topic.pk)
 
     def setUp(self):
+        from django.core.cache import cache
         from .models import _publication_writes
+        cache.clear()  # The auth rate limit is per client, unrelated tests share a loopback address.
         # Synthetic C1 fixtures, including the 160-question exam bank.
         self.enterContext(_publication_writes())
         self.topic = Topic.objects.get(subject_id="informatics", code="number-systems")
@@ -213,6 +219,62 @@ class EndpointTests(TestCase):
         data = dict(topic=topic, skill=topic.skills.first(), text="Fixture", options=[{"id": s, "text": s} for s in "ABCD"],
                     correct=["A"], explanation="Test explanation", published=True)
         return Question.objects.create(**(data | changes))
+
+    def test_fixed_forms_and_mini(self):
+        other = Topic.objects.get(code="logic")
+        other.published, other.body = True, "T"
+        other.save()
+        for topic in (self.topic, other):
+            for i in range(30):
+                self.question(topic=topic, text=f"{topic.code}-{i}", mode="quiz" if i < 15 else "test")
+        self.assertTrue(self.register()["miniReady"])
+        used = set()
+        for topic in (self.topic, other):
+            for mode, number in [("quiz", 1), ("quiz", 2), ("quiz", 3), ("test", 1)]:
+                data = dict(topicId=topic.pk, mode=mode, form=number)
+                play = self.post("attempts/start", **data)
+                self.assertEqual(play, self.post("attempts/start", **data))
+                ids = {q["id"] for q in play["questions"]}
+                self.assertEqual(len(ids), 5 if mode == "quiz" else 10)
+                self.assertFalse(used & ids)
+                used.update(ids)
+                result = self.post("attempts/finish", attemptId=play["id"])
+                self.assertEqual((result["score"], result["maxScore"]), (0, len(ids)))
+        mini = self.post("attempts/start", mode="test", purpose="mini")
+        self.assertEqual(mini["purpose"], "mini")
+        self.assertFalse(used.intersection(q["id"] for q in mini["questions"]))
+        self.assertEqual(self.get()["active"], mini)
+        self.post("attempts/finish", attemptId=mini["id"])
+        self.assertEqual(self.get()["level"], None)
+        self.assertEqual([v["n"] for v in self.get()["skills"]], [15, 15])
+        self.assertEqual(self.get()["skills"][0]["percent"], 5.9)
+        from unittest.mock import patch
+        with patch("learning.assessment.points", side_effect=AssertionError):
+            self.assertEqual(self.post("attempts/finish", attemptId=mini["id"])["maxScore"], 10)
+
+    def test_budget_and_replay(self):
+        cards = [self.card() for _ in range(22)]
+        self.assertEqual(self.register()["due"], [])
+        data = dict(cardId=cards[0].pk, eventId="e", rating=3, revision=cards[0].version)
+        self.post("review", 409, **data)
+        self.assertEqual(len(self.post("read", topicId=self.topic.pk)["due"]), 10)
+        self.post("cards/limit", 400, limit=21)
+        self.assertEqual(len(self.post("cards/limit", limit=20)["due"]), 20)
+        self.post("cards/limit", limit=1)
+        self.assertEqual(self.post("review", **data)["newAvailable"], 0)
+        self.post("review", **data)
+        self.post("review", 409, **data, at=timezone.now().isoformat())
+        self.post("review", 409, cardId=cards[1].pk, eventId="another", rating=4)
+        for _ in range(2):
+            self.assertEqual(self.post("bookmark", topicId=self.topic.pk, saved=True)["saved"], [self.topic.pk])
+        self.assertEqual(Review.objects.count(), 1)
+
+    def test_partial_quiz_does_not_start(self):
+        for i in range(4):
+            self.question(text=f"Quiz {i}")
+        self.register()
+        self.post("attempts/start", 409, topicId=self.topic.pk, mode="quiz")
+        self.assertEqual(self.get()["history"], [])
 
     def test_empty_install_and_csrf(self):
         self.topic.published = False
@@ -279,7 +341,7 @@ class EndpointTests(TestCase):
         b, second = BetaAccess.issue("B", "infomat")
         self.assertNotEqual(first, second)
         self.assertEqual(self.post("auth/beta", code=first)["user"]["track"], "infomat")
-        self.post("bookmark", topicId=self.topic.pk)
+        self.post("bookmark", topicId=self.topic.pk, saved=True)
         replacement = a.rotate()
         self.assertIsNone(self.get()["user"])
         self.post("auth/beta", 401, code=first)
@@ -293,6 +355,54 @@ class EndpointTests(TestCase):
         a.user.is_staff = True
         a.user.save()
         self.post("auth/beta", 401, code=replacement)
+
+    def test_online_session_fencing_and_revocation(self):
+        a, code = BetaAccess.issue("Tester", "infomat")
+        old = self.post("auth/beta", code=code)["user"]["session"]
+        new = self.post("auth/beta", code=code)["user"]["session"]
+        self.assertNotEqual(new, old)
+        for route in ("profile", "auth/logout"):
+            res = self.client.post("/api/v1/"+route+"/", {"name": "Wrong"}, content_type="application/json",
+                                   HTTP_X_ORBIT_SESSION=old)
+            self.assertEqual(res.status_code, 409)
+        self.assertEqual(self.get()["user"]["name"], "Tester")
+        self.assertEqual(self.client.post("/api/v1/profile/", {}, content_type="application/json").status_code, 409)
+        a.user.is_active = False
+        a.user.save(update_fields=["is_active"])
+        self.assertIsNone(self.get()["user"])
+        self.post("profile", 401, name="Wrong")
+
+    def test_late_logout_never_clears_a_new_cookie(self):
+        from django.conf import settings
+        a, first = BetaAccess.issue("Alpha", "infomat")
+        b, second = BetaAccess.issue("Bravo", "infomat")
+        session = self.post("auth/beta", code=first)["user"]["session"]
+        response = self.client.post("/api/v1/auth/logout/", {}, content_type="application/json",
+                                    HTTP_X_ORBIT_SESSION=session)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(settings.SESSION_COOKIE_NAME, response.cookies)
+        self.assertIsNone(self.get()["user"])
+        self.post("auth/beta", code=second)
+        for path in ("auth/logout", "bookmark"):
+            response = self.client.post(f"/api/v1/{path}/", {"topicId": self.topic.pk},
+                                        content_type="application/json", HTTP_X_ORBIT_SESSION=session)
+            self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.get()["user"]["id"], b.user_id)
+        self.assertEqual(self.get()["saved"], [])
+
+    def test_review_delivery_and_explicit_rejections(self):
+        self.register()
+        card = self.card()
+        self.post("read", topicId=self.topic.pk)
+        data = dict(cardId=card.pk, eventId="lost-response", rating=3, ackOnly=True)
+        self.assertEqual(self.post("review", 400, at="bad", **data)["error"], "invalid_at")
+        first = self.post("review", **data)
+        self.assertEqual(first["ack"], "lost-response")
+        card.published = False
+        card.save()
+        self.assertEqual(self.post("review", **data), first)
+        self.assertEqual(Review.objects.count(), 1)
+        self.assertEqual(self.post("review", 410, **(data | {"eventId":"new"}))["error"], "archived")
 
     def test_browser_registration_csrf_and_explicit_editor(self):
         c = Client(enforce_csrf_checks=True, HTTP_HOST="127.0.0.1:8024")
@@ -314,9 +424,11 @@ class EndpointTests(TestCase):
         access, token = BetaAccess.issue("Test", "infomat")
         card = self.card()
         q = self.question()
+        for i in range(4):
+            self.question(text=f"Quiz {i}")
         self.post("auth/beta", code=token)
         self.post("read", topicId=self.topic.pk)
-        self.post("bookmark", topicId=self.topic.pk)
+        self.post("bookmark", topicId=self.topic.pk, saved=True)
         prev = self.post("attempts/start", topicId=self.topic.pk, mode="quiz")
         self.post("attempts/finish", attemptId=prev["id"])
         current = self.post("attempts/start", topicId=self.topic.pk, mode="quiz")
@@ -345,14 +457,14 @@ class EndpointTests(TestCase):
 
     def test_review_idempotency_read_bookmark(self):
         c = self.card()
-        self.assertEqual(self.register()["due"], [c.pk])
-        self.assertEqual(self.post("bookmark", topicId=self.topic.pk)["saved"], [self.topic.pk])
+        self.assertEqual(self.register()["due"], [])
+        self.assertEqual(self.post("bookmark", topicId=self.topic.pk, saved=True)["saved"], [self.topic.pk])
         self.assertEqual(self.post("read", topicId=self.topic.pk)["read"], [self.topic.pk])
         for _ in range(2):
             self.assertEqual(self.post("review", cardId=c.id, rating=3, eventId="id-1")["reviewed"], [c.pk])
         self.assertEqual(Review.objects.count(), 1)
         self.post("review", 409, cardId=c.id, rating=2, eventId="id-1")
-        self.assertEqual(self.post("bookmark", topicId=self.topic.pk)["saved"], [])
+        self.assertEqual(self.post("bookmark", topicId=self.topic.pk, saved=False)["saved"], [])
 
     def test_offline_review_cannot_cross_accounts(self):
         c = self.card()
@@ -365,6 +477,8 @@ class EndpointTests(TestCase):
 
     def test_quiz_feedback_no_answer_leak_and_snapshot(self):
         q = self.question()
+        for i in range(4):
+            self.question(text=f"Quiz {i}")
         self.register()
         start = self.post("attempts/start", topicId=self.topic.pk, mode="quiz")
         a = start["id"]
@@ -389,6 +503,8 @@ class EndpointTests(TestCase):
     def test_matching_and_expired_attempt(self):
         q = self.question(kind="matching", mode="test", pairs=["Q1", "Q2"], correct=["A", "D"])
         self.register()
+        for i in range(9):
+            self.question(mode="test", text=f"Test {i}")
         a = self.post("attempts/start", mode="test", topicId=self.topic.pk)["id"]
         d = {"attemptId": a, "questionId": q.pk}
         for answer in [["", "D"], [], ["A", ""]]:
@@ -470,6 +586,7 @@ class EndpointTests(TestCase):
     def test_late_offline_events_replayed_in_time_order(self):
         c = self.card()
         self.register()
+        self.post("read", topicId=self.topic.pk)
         first = timezone.now() - timedelta(days=2)
         second = first + timedelta(days=1)
         self.post("review", cardId=c.pk, rating=2, eventId="later", at=second.isoformat())

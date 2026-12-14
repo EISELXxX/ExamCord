@@ -1,4 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import {Coach} from './Growth'
+import {PlanLink} from './EntPlanner'
+import { SpaceHome, SubjectIcon, spaceStatus } from './Subjects'
+import { stale, selectedSpace, type SubjectChoice } from './api'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
@@ -154,7 +158,15 @@ function WeekPanel({ state }: { state: State }) {
 function Resume({ state }: { state: State }) {
   const a = state.active
   return a ? (
-    <Link className="panel resume" to={'/play/' + a.mode + (a.topicId ? '/' + a.topicId : '')}>
+    <Link
+      className="panel resume"
+      to={
+        '/play/' +
+        a.mode +
+        (a.topicId ? '/' + a.topicId : '') +
+        (a.form && a.form > 1 ? '?form=' + a.form : '')
+      }
+    >
       <Clock3 size={20} />
       <div>
         <b>{a.title}</b>
@@ -201,9 +213,13 @@ export function TrackPending({
   track,
   path,
   login,
+  space,
+  directions,
 }: {
   track?: Track | null
   path: string
+  space?: SubjectChoice
+  directions?: () => void
   login: () => void
 }) {
   if (track === null) return <Empty icon={<LockKeyhole />} title={t.waiting} subtitle={t.inviteHint} />
@@ -213,6 +229,21 @@ export function TrackPending({
         <button className="btn primary" onClick={login}>
           {t.signIn}
         </button>
+      </Empty>
+    )
+  if (space)
+    return (
+      <Empty
+        icon={<SubjectIcon code={space.code} />}
+        title={space.title}
+        subtitle={space.status === 'closed' ? t.closedHint : t.comingCourse}
+      >
+        <button className="btn primary" onClick={directions}>
+          {t.switchSubject}
+        </button>
+        <Link className="text-link" to="/">
+          {t.toHome}
+        </Link>
       </Empty>
     )
   const exam = path === '/exam' || path.startsWith('/play/exam')
@@ -259,99 +290,150 @@ export function Home(p: ScreenProps) {
     ['clock', t.exam, t.examSub, '/exam'],
   ]
   const amount = state.topics.length
+  const space = selectedSpace(state)
+  const [switching, setSwitching] = useState(false)
+  async function switchTo(code: string) {
+    if (switching || code === space?.code) return
+    setSwitching(true)
+    try {
+      p.update(await post<State>('subject/', { subject: code, ownerId: state.user?.id }))
+    } catch (e) {
+      if (!stale(e)) p.toast(t.subjectUnavailable)
+    } finally {
+      setSwitching(false)
+    }
+  }
   return (
     <div className="home page-flow">
-      <section className="hero">
-        <div className="hero-copy" key={goal ? goal.date + '-' + goal.score : 'empty'}>
-          <h1>{goal ? t.scoreTitle(goal.score) : t.goalHero}</h1>
-          <p>{goal ? (current ? t.goalFormat(label, selected || current.subject) : label) : t.heroText}</p>
-          <button className="btn primary" onClick={p.editGoal}>
-            {goal ? t.goalEdit : t.setGoal}
-            {goal ? <PencilLine size={17} /> : <ArrowRight size={18} />}
-          </button>
-        </div>
-        <div className="trajectory" aria-hidden="true">
-          <i />
-          <i />
-        </div>
-        <div className="constellation" aria-hidden="true">
-          <i className="art-spark" />
-          <i className="art-spark" />
-          <i className="art-spark" />
-        </div>
-        <img className="astro" src="/orbit.webp" fetchPriority="high" alt="" />
-      </section>
+      {space ? (
+        <SpaceHome {...p} label={goal?.date?label:t.spaceGoal} />
+      ) : (
+        <section className="hero">
+          <div className="hero-copy" key={goal ? goal.date + '-' + goal.score : 'empty'}>
+            <h1>{goal ? t.scoreTitle(goal.score) : t.goalHero}</h1>
+            <p>{goal ? (current ? t.goalFormat(label, selected || current.subject) : label) : t.heroText}</p>
+            <button className="btn primary" onClick={p.editGoal}>
+              {goal ? t.goalEdit : t.setGoal}
+              {goal ? <PencilLine size={17} /> : <ArrowRight size={18} />}
+            </button>
+          </div>
+          <div className="trajectory" aria-hidden="true">
+            <i />
+            <i />
+          </div>
+          <div className="constellation" aria-hidden="true">
+            <i className="art-spark" />
+            <i className="art-spark" />
+            <i className="art-spark" />
+          </div>
+          <img className="astro" src="/orbit.webp" fetchPriority="high" alt="" />
+        </section>
+      )}
+      <PlanLink state={state}/>
+      <Coach state={state} compact/>
       <Resume state={state} />
-      <section>
-        <h2 className="group-heading">{t.quick}</h2>
-        <div className="shortcuts">
-          {quick.map(([icon, title, sub, path]) => (
-            <Link to={path} key={path} className="panel quick">
-              <img src={'/' + icon + '.webp'} alt="" />
-              <div>
-                <strong>{title}</strong>
-                <small>{sub}</small>
-              </div>
-              <ChevronRight size={18} />
-            </Link>
-          ))}
-        </div>
-      </section>
+      {(!space || amount > 0) && (
+        <section>
+          <h2 className="group-heading">{t.quick}</h2>
+          <div className="shortcuts">
+            {quick.map(([icon, title, sub, path]) => (
+              <Link to={path} key={path} className="panel quick">
+                <img src={'/' + icon + '.webp'} alt="" />
+                <div>
+                  <strong>{title}</strong>
+                  <small>{sub}</small>
+                </div>
+                <ChevronRight size={18} />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="home-grid">
-        <section className="panel subjects">
-          <div className="section-head">
-            <h2>{t.subjects}</h2>
-            {current && !state.user?.founderSubjects && (
+        {space ? (
+          <section className="panel subjects">
+            <div className="section-head">
+              <h2>{t.subjects}</h2>
               <button className="text-link" onClick={p.directions}>
-                {current.short}
+                {t.subjectsLink}
                 <ChevronRight size={15} />
               </button>
+            </div>
+            {state.user?.subjects
+              ?.filter((s) => s.group === space.group)
+              .map((s) => (
+                <button
+                  className="subject first founder-link"
+                  key={s.code}
+                  disabled={switching}
+                  aria-pressed={space.code === s.code}
+                  onClick={() => void switchTo(s.code)}
+                >
+                  <SubjectIcon code={s.code} />
+                  <div>
+                    <strong>{s.title}</strong>
+                    <small>{spaceStatus(s)}</small>
+                  </div>
+                  {space.code === s.code ? <Check /> : <ChevronRight />}
+                </button>
+              ))}
+          </section>
+        ) : (
+          <section className="panel subjects">
+            <div className="section-head">
+              <h2>{t.subjects}</h2>
+              {current && !state.user?.founderSubjects && (
+                <button className="text-link" onClick={p.directions}>
+                  {current.short}
+                  <ChevronRight size={15} />
+                </button>
+              )}
+            </div>
+            {state.user?.course && (
+              <Link className="subject first" to="/learn">
+                <span className="tile">{selected ? <BookOpen /> : <CodeXml />}</span>
+                <div>
+                  <strong>{selected || t.subject}</strong>
+                  <small>
+                    {amount
+                      ? count(amount, t.topics) + ' · ' + Math.round((state.read.length * 100) / amount) + '%'
+                      : t.noTopics}
+                  </small>
+                </div>
+                <ChevronRight />
+              </Link>
             )}
-          </div>
-          {state.user?.course && (
-            <Link className="subject first" to="/learn">
-              <span className="tile">{selected ? <BookOpen /> : <CodeXml />}</span>
-              <div>
-                <strong>{selected || t.subject}</strong>
-                <small>
-                  {amount
-                    ? count(amount, t.topics) + ' · ' + Math.round((state.read.length * 100) / amount) + '%'
-                    : t.noTopics}
-                </small>
-              </div>
-              <ChevronRight />
-            </Link>
-          )}
-          {state.user?.founderSubjects ? (
-            <button type="button" className="subject first founder-link" onClick={p.directions}>
-              <span className="tile blue">
-                <Layers />
-              </span>
-              <div>
-                <strong>{t.subjectsLink}</strong>
-                <small>{t.founder}</small>
-              </div>
-              <ChevronRight />
-            </button>
-          ) : track ? (
-            <UpcomingSubjects track={track} course={!!state.user?.course} />
-          ) : state.user ? (
-            <div className="guest-track">
-              <LockKeyhole />
-              <p className="subtle">{t.inviteHint}</p>
-            </div>
-          ) : (
-            <div className="guest-track">
-              <span className="tile">
-                <BookOpen />
-              </span>
-              <p className="subtle">{t.signInTrack}</p>
-              <button className="btn" onClick={p.login}>
-                {t.signIn}
+            {state.user?.founderSubjects ? (
+              <button type="button" className="subject first founder-link" onClick={p.directions}>
+                <span className="tile blue">
+                  <Layers />
+                </span>
+                <div>
+                  <strong>{t.subjectsLink}</strong>
+                  <small>{t.founder}</small>
+                </div>
+                <ChevronRight />
               </button>
-            </div>
-          )}
-        </section>
+            ) : track ? (
+              <UpcomingSubjects track={track} course={!!state.user?.course} />
+            ) : state.user ? (
+              <div className="guest-track">
+                <LockKeyhole />
+                <p className="subtle">{t.inviteHint}</p>
+              </div>
+            ) : (
+              <div className="guest-track">
+                <span className="tile">
+                  <BookOpen />
+                </span>
+                <p className="subtle">{t.signInTrack}</p>
+                <button className="btn" onClick={p.login}>
+                  {t.signIn}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
         <WeekPanel state={state} />
       </div>
     </div>
@@ -370,9 +452,9 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
   async function save(topicId: number) {
     if (!state.user) return p.login()
     try {
-      p.update(await post<State>('bookmark/', { topicId }))
-    } catch {
-      p.toast(t.err)
+      p.update(await post<State>('bookmark/', { topicId, saved: !state.saved.includes(topicId) }))
+    } catch (e) {
+      if (!stale(e)) p.toast(t.err)
     }
   }
   return (
@@ -383,11 +465,16 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
           <div>
             <h2>{selectedTitle(state) || t.subject}</h2>
             <small>
-              {state.user?.founderSubjects ? t.founder : t.info} · {count(topics.length, t.topics)}
+              {selectedSpace(state)
+                ? t.spaceGroups[selectedSpace(state)!.group]
+                : state.user?.founderSubjects
+                  ? t.founder
+                  : t.info}{' '}
+              · {count(topics.length, t.topics)}
             </small>
           </div>
           <button className="btn" onClick={p.directions}>
-            {state.user?.founderSubjects ? t.subjectsLink : t.direction}
+            {state.user?.subjects ? t.subjectsLink : t.direction}
             <ChevronRight size={16} />
           </button>
         </div>
@@ -465,7 +552,7 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
                           {topic.testCount > 0 && (
                             <span>
                               <ListChecks aria-hidden />
-                              {lesson.testSize(Math.min(20, topic.testCount))}
+                              {lesson.testSize(Math.min(10, topic.testCount))}
                             </span>
                           )}
                         </span>
@@ -516,6 +603,18 @@ export function Exam(p: PageProps) {
   return (
     <div className="page-flow">
       <Resume state={state} />
+      {state.miniReady && (
+        <section className="panel inset">
+          <h2>
+            {lesson.mini} · {lesson.miniTitle}
+          </h2>
+          <p className="subtle">{lesson.miniHint}</p>
+          <Link className="btn primary" to="/play/test">
+            {lesson.mini}
+            <ChevronRight size={17} />
+          </Link>
+        </section>
+      )}
       <div className="panel exam-main">
         <div className="exam-head">
           <div>
@@ -587,36 +686,11 @@ export function Stats({ state }: PageProps) {
     score = history.reduce((n, r) => n + r.score, 0)
   const items = history.reduce((n, r) => n + r.items.length, 0),
     seconds = history.reduce((n, r) => n + r.seconds, 0)
-  const goals = useMemo(
-    () =>
-      state.topics
-        .map((topic) => {
-          const seen = new Set<number>()
-          const responses = history
-            .filter((r) => r.topicId === topic.id)
-            .flatMap((a) => a.items)
-            .filter((item) => {
-              if (seen.has(item.id) || !item.maxScore) return false
-              seen.add(item.id)
-              return true
-            })
-            .slice(0, 20)
-          return {
-            topic,
-            n: responses.length,
-            rate:
-              (responses.reduce((sum, item) => sum + item.score / item.maxScore, 0) + 1) /
-              (responses.length + 2),
-          }
-        })
-        .filter((v) => v.n >= 5 && v.rate < 0.75)
-        .sort((a, b) => a.rate - b.rate)
-        .slice(0, 3),
-    [state, period],
-  )
+  const goals = (state.skills ?? []).filter((v) => v.percent !== null && v.percent < 75).slice(0, 3)
   const upcoming = remaining(state)
   return (
     <div className="page-flow">
+      <Coach state={state}/>
       <Choices active={period}>
         {t.periods.map((label, i) => (
           <button key={label} onClick={() => select(i)} aria-pressed={i === period}>
@@ -689,12 +763,26 @@ export function Stats({ state }: PageProps) {
       </div>
       <section className="panel inset">
         <h2>{t.suggest}</h2>
+        <p className="subtle">{t.skillPolicy}</p>
+        {!!state.skills?.length && (
+          <details>
+            <summary>{t.allSkills}</summary>
+            {state.skills.map((v) => (
+              <Link className="pair" key={v.id} to={'/lesson/' + v.topicId}>
+                <span>
+                  {v.title} · n = {v.n}
+                </span>
+                <b>{v.percent === null ? t.tooFew : v.percent + '%'}</b>
+              </Link>
+            ))}
+          </details>
+        )}
         {goals.length ? (
           goals.map((r) => (
-            <Link className="pair" key={r.topic.id} to={'/lesson/' + r.topic.id}>
-              <b>{r.topic.title}</b>
+            <Link className="pair" key={r.id} to={'/lesson/' + r.topicId}>
+              <b>{r.title}</b>
               <span>
-                {Math.round(r.rate * 100)}% · {t.repeat} →
+                {r.percent}% · {t.repeat} →
               </span>
             </Link>
           ))

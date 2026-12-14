@@ -1,0 +1,327 @@
+.plan-link,
+.plan-save,
+.plan-baseline,
+.plan-option strong,
+.plan-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.plan-link {
+  padding: 18px 24px;
+  color: var(--accent);
+  font-size: 15px;
+}
+.plan-link span {
+  margin-left: auto;
+  font-size: 14px;
+}
+.ent-plan,
+.plan-side {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  align-content: start;
+}
+.ent-plan input {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 9px 10px;
+}
+.ent-plan input[type="range"] {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--accent);
+  height: 22px;
+  cursor: pointer;
+}
+.ent-plan input:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.plan-banner {
+  justify-content: space-between;
+  background: linear-gradient(115deg, var(--accent-soft), var(--blue-soft));
+  padding: 26px 5%;
+  border-radius: 24px;
+}
+.plan-banner > div:first-child {
+  width: 44%;
+  display: grid;
+  gap: 6px;
+}
+.plan-banner label {
+  font-size: 14px;
+  font-weight: 750;
+}
+.plan-banner input[type="number"] {
+  font-weight: 850;
+  font-size: 36px;
+  padding: 2px 10px;
+  width: 116px;
+  margin-right: 6px;
+}
+.plan-banner input[type="date"] {
+  display: block;
+  margin: 10px 0;
+  width: 100%;
+}
+.plan-ring {
+  border-radius: 50%;
+  width: 122px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+.plan-ring b {
+  background: var(--surface);
+  width: 83%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 25px;
+}
+.plan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(315px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.ent-plan small,
+.ent-plan details {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ent-plan details {
+  margin-top: 14px;
+}
+.ent-plan summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 700;
+}
+.plan-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto 38px;
+  gap: 8px 14px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 17px 0;
+  font-size: 15px;
+}
+.plan-row > div small,
+.plan-baseline small {
+  display: block;
+}
+.plan-row input {
+  grid-column: 2/-1;
+}
+.plan-row b {
+  font-size: 19px;
+}
+.plan-row button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ent-plan .subtle {
+  margin: 9px 0 16px;
+  font-size: 13px;
+}
+.plan-option {
+  text-align: left;
+  width: 100%;
+  background: var(--sub);
+  border: 1px solid transparent;
+  border-radius: 16px;
+  padding: 14px;
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.plan-option[aria-pressed="true"],
+.plan-option:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.plan-option strong {
+  justify-content: space-between;
+}
+.plan-option span {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.plan-option b {
+  flex: 1;
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 6px 0;
+  text-align: center;
+}
+.plan-baseline {
+  font-size: 14px;
+  justify-content: space-between;
+  margin: 10px 0;
+}
+.plan-baseline input {
+  width: 68px;
+  flex: none;
+}
+.plan-save {
+  padding: 12px 18px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  box-shadow: 0 2px 24px #14102a12;
+}
+.plan-save .text-link {
+  margin-right: auto;
+}
+@media (max-width: 1050px) {
+  .plan-layout {
+    grid-template-columns: 100%;
+  }
+  .plan-ring {
+    width: 98px;
+  }
+}
+@media (max-width: 800px) {
+  .plan-save {
+    bottom: calc(78px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 620px) {
+  .plan-ring {
+    display: none;
+  }
+  .plan-banner {
+    display: grid;
+    grid-template-columns: 100%;
+    gap: 16px;
+  }
+  .plan-banner > div:first-child {
+    width: 100%;
+  }
+  .plan-link {
+    gap: 7px;
+    padding: 15px;
+    font-size: 13px;
+  }
+  .plan-link span {
+    font-size: 12px;
+  }
+  .plan-row {
+    grid-template-columns: minmax(0, 1fr) auto 35px;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .plan-row input {
+    grid-column: 1/-1;
+  }
+  .plan-row .space-icon {
+    display: none;
+  }
+  .plan-save {
+    padding: 10px;
+    gap: 6px;
+  }
+  .plan-save button {
+    font-size: 13px;
+    padding: 9px;
+  }
+  .ent-plan .section-head h2 {
+    font-size: 16px;
+  }
+  .ent-plan .section-head b {
+    white-space: nowrap;
+    font-size: 13px;
+  }
+}
+
+.ent-season {
+  padding: 18px 22px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.ent-season summary,
+.season-switch,
+.ent-season footer,
+.ent-season a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ent-season summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.ent-season summary:after {
+  content: "+";
+  margin-left: auto;
+  color: var(--accent);
+}
+.ent-season[open] > summary:after,
+.ent-season details[open] > summary:after {
+  content: "−";
+}
+.ent-season small,
+.ent-season p,
+.season-dates {
+  color: var(--muted);
+  font-weight: 400;
+}
+.season-switch,
+.ent-season footer {
+  margin: 16px 0;
+}
+.season-switch button,
+.season-dates > div {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 13px;
+  color: inherit;
+  background: var(--surface);
+}
+.season-switch button[aria-pressed="true"],
+.ent-season footer a:first-child {
+  background: #6542cf;
+  color: white;
+  border-radius: 12px;
+  padding: 9px 13px;
+}
+.ent-season a,
+.ent-season svg,
+.ent-season strong {
+  color: var(--accent);
+}
+.ent-season a svg {
+  color: inherit;
+}
+.season-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+.season-dates b {
+  display: block;
+  color: var(--text);
+  font-size: 16px;
+}
+.ent-season details {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.ent-season p {
+  margin: 8px 0 12px;
+}

@@ -444,7 +444,21 @@ class TopicState(models.Model):
         constraints = [models.UniqueConstraint(fields=("user", "topic"), name="one_topic_state")]
 
 
+class StudySettings(models.Model):
+    plan = models.JSONField(default=dict, blank=True)
+    selected = models.ForeignKey(Subject, on_delete=models.SET_NULL, null=True, blank=True)
+    user = models.OneToOneField(AUTH_USER, on_delete=models.CASCADE)
+    daily_limit = models.PositiveSmallIntegerField(default=10)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(daily_limit__lte=20), name="max_new_cards")]
+
+
 class Review(models.Model):
+    card_revision = models.PositiveIntegerField(null=True)
+    scheduler = models.CharField(max_length=32, default="legacy")
+    received_at = models.DateTimeField(null=True)
+    fingerprint = models.CharField(max_length=64, blank=True)
     user = models.ForeignKey(AUTH_USER, on_delete=models.CASCADE)
     card = models.ForeignKey(Flashcard, on_delete=models.PROTECT)
     event = models.CharField(max_length=128)
@@ -456,6 +470,7 @@ class Review(models.Model):
 
 
 class Schedule(models.Model):
+    introduced = models.DateField(null=True)
     user = models.ForeignKey(AUTH_USER, on_delete=models.CASCADE)
     card = models.ForeignKey(Flashcard, on_delete=models.PROTECT)
     due = models.DateTimeField()
@@ -473,6 +488,9 @@ class AttemptQuerySet(models.QuerySet):
 
 
 class Attempt(models.Model):
+    purpose = models.CharField(max_length=12, default="practice")
+    form = models.PositiveSmallIntegerField(default=1)
+    outcome = models.JSONField(null=True)
     objects = AttemptQuerySet.as_manager()
     user = models.ForeignKey(AUTH_USER, on_delete=models.CASCADE)
     subject = models.ForeignKey(Subject, on_delete=models.PROTECT)
@@ -494,7 +512,7 @@ class Attempt(models.Model):
         if self.pk:
             current = Attempt.objects.select_for_update().get(pk=self.pk)
             if current.finished_at or any(getattr(current, k) != getattr(self, k) for k in (
-                "questions", "user_id", "subject_id", "topic_id", "mode", "title", "blueprint", "started_at", "deadline",
+                "questions", "user_id", "subject_id", "topic_id", "mode", "title", "blueprint", "purpose", "form", "started_at", "deadline",
             )):
                 raise PermissionDenied("Снимок попытки доступен только для чтения.")
         return super().save(*args, **kwargs)
@@ -502,8 +520,8 @@ class Attempt(models.Model):
     class Meta:
         ordering = ["-started_at", "-pk"]
         indexes = [models.Index(fields=["user", "subject", "-started_at", "-id"], name="attempt_subject_recent")]
-        constraints = [models.UniqueConstraint(fields=("user",), condition=models.Q(finished_at=None),
-                                                name="one_active_attempt")]
+        constraints = [models.UniqueConstraint(fields=("user", "subject"), condition=models.Q(finished_at=None),
+                                                name="one_active_subject_attempt")]
 
 
 class ContentDraft(ProtectedRecord):
@@ -699,3 +717,36 @@ class ImportRecord(ImmutableRecord):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("draft", "draft_revision"), name="one_import_per_revision")]
+
+
+class SocialProfile(models.Model):
+    user = models.OneToOneField(AUTH_USER, on_delete=models.CASCADE)
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    handle = models.CharField(max_length=24, unique=True)
+    revision = models.PositiveIntegerField(default=0)
+    preferences = models.JSONField(default=dict, blank=True)
+    avatar = models.TextField(blank=True)
+    banner = models.TextField(blank=True)
+    seen = models.DateTimeField(null=True)
+    activity = models.CharField(max_length=16, blank=True)
+
+
+class Friendship(models.Model):
+    sender = models.ForeignKey(SocialProfile, on_delete=models.CASCADE, related_name="sent")
+    recipient = models.ForeignKey(SocialProfile, on_delete=models.CASCADE, related_name="received")
+    accepted = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=~models.Q(sender=models.F("recipient")), name="different_people"),
+            models.UniqueConstraint(models.functions.Least("sender", "recipient"),
+                                    models.functions.Greatest("sender", "recipient"), name="one_friend_pair"),
+        ]
+
+
+class SocialBlock(models.Model):
+    owner = models.ForeignKey(SocialProfile, on_delete=models.CASCADE, related_name="blocks")
+    target = models.ForeignKey(SocialProfile, on_delete=models.CASCADE, related_name="blocked_by")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("owner", "target"), name="one_block")]

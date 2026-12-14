@@ -1,0 +1,237 @@
+.space-icon {
+  --ink: var(--accent);
+  --tint: var(--accent-soft);
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--tint);
+}
+.space-icon:is([data-code='mathematics'], [data-code='geography'], [data-code='reading-literacy']) {
+  --ink: var(--blue);
+  --tint: var(--blue-soft);
+}
+.space-icon:is([data-code='chemistry'], [data-code='biology'], [data-code='math-literacy']) {
+  --ink: var(--green);
+  --tint: var(--green-soft);
+}
+.space-icon:is([data-code*='history'], [data-code='law']) {
+  --ink: var(--yellow);
+  --tint: var(--orange-soft);
+}
+dialog:has(.space-picker) {
+  width: min(492px, calc(100% - 24px));
+}
+.space-picker h3 {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 18px 0 8px;
+  letter-spacing: 0.04em;
+}
+.space-picker button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  text-align: left;
+}
+.space-picker button > span:nth-child(2) {
+  flex: 1;
+}
+.space-picker strong,
+.space-picker small,
+.space-summary small,
+.space-summary strong {
+  display: block;
+}
+.space-picker strong {
+  font-size: 15px;
+}
+.space-picker small,
+.space-summary small {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.space-picker button > svg,
+.space-summary a > svg,
+.space-summary button > svg {
+  color: var(--muted);
+}
+.space-picker button:hover,
+.space-summary a:hover,
+.space-summary button:hover {
+  background: var(--sub);
+}
+.space-picker button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.space-picker button[aria-pressed='true'] .space-icon {
+  background: var(--surface);
+}
+.space-picker button[aria-pressed='true'] > svg {
+  color: var(--accent);
+}
+.space-picker button[aria-pressed='true'] small {
+  color: var(--accent);
+}
+.space-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 10px;
+  gap: 4px;
+}
+.space-summary > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+  padding: 12px 16px;
+  border-radius: 14px;
+}
+.space-summary > div {
+  display: grid;
+  align-content: center;
+  gap: 0;
+}
+.space-summary strong {
+  font-size: 15px;
+  line-height: 1.4;
+  margin-top: 3px;
+}
+.space-summary progress {
+  margin-top: 6px;
+  width: 100%;
+  accent-color: var(--accent);
+  height: 6px;
+}
+.space-summary button:last-child strong,
+.space-summary button:last-child svg {
+  color: var(--accent);
+}
+.space-hero .hero-copy {
+  width: 62%;
+}
+.space-hero .hero-copy h1 {
+  overflow-wrap: anywhere;
+}
+.space-hero p {
+  max-width: 470px;
+}
+.space-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  margin-bottom: 13px;
+  color: #6141ba;
+  background: #ffffff88;
+  padding: 6px 10px;
+  border-radius: 20px;
+}
+[data-theme='dark'] .space-label {
+  color: #ede8ff;
+  background: #ffffff15;
+}
+:root:not([data-theme='dark'])
+  .space-hero:is([data-code='biology'], [data-code='chemistry'], [data-code='math-literacy']) {
+  background: linear-gradient(110deg, #e6f8f2, #c7efef);
+}
+:root:not([data-theme='dark']) .space-hero:is([data-code='law'], [data-code*='history']) {
+  background: linear-gradient(110deg, #fff2e5, #ffe2db);
+}
+:root:not([data-theme='dark'])
+  .space-hero:is([data-code='mathematics'], [data-code='geography'], [data-code='reading-literacy']) {
+  background: linear-gradient(110deg, #e9f3ff, #cddffb);
+}
+@media (max-width: 1110px) {
+  .space-summary > * {
+    padding: 10px;
+  }
+  .space-summary .space-icon {
+    display: none;
+  }
+}
+@media (max-width: 780px) {
+  .space-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 6px;
+  }
+  .space-summary strong {
+    font-size: 14px;
+  }
+  .space-summary small {
+    font-size: 11px;
+  }
+  .space-hero .hero-copy {
+    width: 75%;
+  }
+  .space-hero .astro {
+    right: -7%;
+    width: 36%;
+  }
+  .space-hero .space-label {
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+  .space-hero .hero-copy h1 {
+    font-size: clamp(22px, 5.6vw, 30px);
+  }
+  .top .direction .current-subject {
+    max-width: 28vw;
+  }
+}
+@media (max-width: 420px) {
+  .space-hero .hero-copy {
+    width: 100%;
+  }
+  .space-hero .hero-copy h1 {
+    max-width: 84%;
+  }
+  .space-hero .astro {
+    width: 28%;
+    top: auto;
+    bottom: 1%;
+    right: -1%;
+    height: 41%;
+  }
+  .space-hero .btn {
+    max-width: 75%;
+  }
+  .space-hero .hero-copy p {
+    max-width: 87%;
+    margin: 9px 0 15px;
+  }
+  .space-summary a > svg,
+  .space-summary button > svg {
+    display: none;
+  }
+  .space-picker button {
+    padding: 9px 7px;
+    gap: 9px;
+  }
+  .space-picker strong {
+    font-size: 14px;
+  }
+}
+.space-summary > a {
+  color: var(--text);
+}
+.space-summary > * > span:not(.space-icon) {
+  min-width: 0;
+  flex: 1;
+}
+.space-summary strong {
+  overflow-wrap: anywhere;
+}

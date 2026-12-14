@@ -127,6 +127,9 @@ class Command(BaseCommand):
             if not report["ok"]:
                 raise ValueError("Есть необработанные файлы.")
             draft = output / "manifest.json"
+            report["ocr_performance"] = benchmark.performance(report)
+            if stage == "extract" and report["ocr_performance"]["pages"]:
+                benchmark.review_sheet(report, output / "review.html")
             if topic:
                 if stage != "extract":
                     raise ValueError("--topic применяется при extract.")

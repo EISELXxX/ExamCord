@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import UTC, timedelta
 from functools import wraps
@@ -9,18 +10,22 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Prefetch, Q
 from django.http import JsonResponse
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
-from fsrs import Card, Rating, Scheduler
+from fsrs import Card, Rating
+from . import daily, growth
+from .forms import definitions, proficiency
+from .models import StudySettings
 from rest_framework import serializers
 
 from . import assessment as exam
-from .access import COURSE, CourseAccess
+from .access import COURSE, CourseAccess, subjects_for
 from .corrections import finalize
 from .lesson import student_lesson
 from .models import Attempt, BetaAccess, Flashcard, Review, Schedule, TopicState
@@ -32,9 +37,14 @@ class Problem(Exception):
         self.status = status
 
 
-def post(func=None, *, anonymous=False, course=True):
+def session_tag(key):
+    # Public binding, never a bearer credential or the Django cookie itself.
+    return salted_hmac("orbit.principal.v1", key, algorithm="sha256").hexdigest()
+
+
+def post(func=None, *, anonymous=False, course=True, bind_session=True):
     if func is None:
-        return lambda fn: post(fn, anonymous=anonymous, course=course)
+        return lambda fn: post(fn, anonymous=anonymous, course=course, bind_session=bind_session)
 
     @never_cache
     @require_POST
@@ -50,7 +60,16 @@ def post(func=None, *, anonymous=False, course=True):
                 raise Problem()
             with transaction.atomic():
                 if request.user.is_authenticated:
-                    request.user = User.objects.select_for_update().get(pk=request.user.pk)
+                    current = User.objects.select_for_update().get(pk=request.user.pk)
+                    if not current.is_active or current.password != request.user.password:
+                        raise Problem("auth", 401)
+                    request.user = current
+                    if bind_session:
+                        tag = request.headers.get("X-Orbit-Session", "")
+                        if not constant_time_compare(tag, session_tag(request.session.session_key)):
+                            raise Problem("session_changed", 409)
+                        if payload.get("ownerId", current.pk) != current.pk:
+                            raise Problem("auth", 403)
                 if not anonymous and course:
                     scope = request.course = CourseAccess.for_user(request.user)
                     if not scope.grant or payload.get("subject", scope.subject) != scope.subject:
@@ -89,8 +108,13 @@ def active(scope):
 def state_for(request):
     user = request.user if request.user.is_authenticated else None
     scope = CourseAccess.for_user(user)
-    profile = {"id": user.pk, "email": user.email, "name": user.first_name, "staff": user.is_staff,
+    profile = {"session": session_tag(request.session.session_key), "id": user.pk, "email": user.email, "name": user.first_name, "staff": user.is_staff,
                "beta": hasattr(user, "beta_access"), "track": scope.track, "course": scope.public()} if user else None
+    if user:
+        profile["growth"] = growth.rewards(user)
+    if scope.track:
+        from .planner import planner
+        profile.update(subjects=scope.catalog(), selectedSubject=scope.selected, planner=planner(user, scope))
     if scope.founder:
         profile["founderSubjects"] = [{"code": g.subject_id, "title": g.subject.title} for g in scope.choices]
     if not scope.grant:
@@ -98,28 +122,26 @@ def state_for(request):
                 "due": [], "reviewed": [], "read": [], "saved": [], "examReady": False}
     current = active(scope)
     history = list(scope.attempts().filter(finished_at__isnull=False).prefetch_related("corrections__item__revision"))
-    topics = scope.topics().annotate(
-        quiz_count=Count("questions", filter=Q(questions__published=True, questions__mode="quiz")),
-        test_count=Count("questions", filter=Q(questions__published=True, questions__mode="test")),
-    ).prefetch_related(Prefetch("cards", queryset=Flashcard.objects.filter(published=True).order_by("pk")))
+    topics = list(scope.topics().order_by("position", "pk").prefetch_related(
+        Prefetch("cards", queryset=Flashcard.objects.filter(published=True).order_by("pk"))))
+    forms = definitions(topics, summary=True)
+    results = [exam.result(a) for a in history]
     topics = [{
         "id": t.pk, "code": t.code, "subject": t.subject_id, "section": t.section,
         "title": t.title, "description": t.description,
-        **student_lesson(t.body), "quizCount": t.quiz_count, "testCount": t.test_count,
-        "cards": [{"id": c.pk, "front": c.front, "back": c.back} for c in t.cards.all()],
-    } for t in topics.order_by("position", "pk")]
+        **student_lesson(t.body), "quizCount": 5 * sum((t.pk, "quiz", i) in forms for i in (1, 2, 3)),
+        "testCount": 10 if (t.pk, "test", 1) in forms else 0,
+        "cards": [{"id": c.pk, "revision": c.version, "front": c.front, "back": c.back} for c in t.cards.all()],
+    } for t in topics]
     tracked = list(user.topicstate_set.filter(topic__in=scope.topics()))
-    cards = [c["id"] for t in topics for c in t["cards"]]
-    schedule = dict(user.schedule_set.filter(card__in=scope.cards()).values_list("card_id", "due"))
-    now = timezone.now()
     full_exam = settings.FULL_EXAM_ENABLED and scope.subject == COURSE
     return {
         "user": profile,
-        "topics": topics, "history": [exam.result(a) for a in history],
+        "topics": topics, "history": results, "evidence": growth.evidence(history, results, topics), "skills": proficiency(history, results),
+        "miniReady": (None, "test", 1) in forms,
         "active": exam.play(current) if current else None,
         "level": exam.level(history) if full_exam else None,
-        "due": sorted([c for c in cards if schedule.get(c, now) <= now], key=lambda c: schedule.get(c, now)),
-        "reviewed": [c for c in cards if c in schedule],
+        **daily.daily(user, scope, topics, timezone.now()),
         "read": [s.topic_id for s in tracked if s.read],
         "saved": [s.topic_id for s in tracked if s.saved],
         "examReady": full_exam and exam.ready(scope, exam.exam_pool(scope)),
@@ -144,6 +166,14 @@ def account_input(payload):
     return fields.validated_data["name"], fields.validated_data["email"].casefold()
 
 
+def open_session(request, user):
+    # Even a second login as the same user must fence off an old queued logout.
+    if request.user.is_authenticated and request.user.pk == user.pk:
+        request.session.cycle_key()
+    auth.login(request, user)
+    return state_for(request)
+
+
 def limit_auth(request):
     key = "auth_" + request.META.get("REMOTE_ADDR", "") + request.path.replace("/", "-")
     count = cache.get(key, 0)
@@ -160,7 +190,7 @@ def password(data):
     return raw
 
 
-@post(anonymous=True)
+@post(anonymous=True, bind_session=False)
 def register(request, data):
     limit_auth(request)
     name, email = account_input(data)
@@ -173,11 +203,10 @@ def register(request, data):
         user = User.objects.create_user(username=email, first_name=name, email=email, password=raw)
     except IntegrityError:
         raise Problem("exists", 409)
-    auth.login(request, user)
-    return state_for(request)
+    return open_session(request, user)
 
 
-@post(anonymous=True)
+@post(anonymous=True, bind_session=False)
 def login(request, data):
     key = limit_auth(request)
     email = data.get("email")
@@ -187,11 +216,10 @@ def login(request, data):
     if not user or hasattr(user, "beta_access"):
         raise Problem("auth", 401)
     cache.delete(key)
-    auth.login(request, user)
-    return state_for(request)
+    return open_session(request, user)
 
 
-@post(anonymous=True)
+@post(anonymous=True, bind_session=False)
 def beta_login(request, data):
     key = limit_auth(request)
     digest = BetaAccess.fingerprint(data.get("code"))
@@ -200,14 +228,19 @@ def beta_login(request, data):
     ).first()
     if not access or access.user.has_usable_password():
         raise Problem("auth", 401)
-    auth.login(request, access.user)
     cache.delete(key)
-    return state_for(request)
+    return open_session(request, access.user)
 
 
 @post(anonymous=True)
 def logout(request, data):
+    from .models import SocialProfile
+    if request.user.is_authenticated:
+        SocialProfile.objects.filter(user=request.user).update(seen=None, activity="")
     auth.logout(request)
+    # flush() has revoked the server session. A late Set-Cookie deletion would
+    # otherwise clear a newer login in another tab, even for the same student.
+    request.COOKIES.pop(settings.SESSION_COOKIE_NAME, None)
     return state_for(request)
 
 
@@ -230,13 +263,23 @@ def profile(request, data):
 @post(course=False)
 def select_subject(request, data):
     scope = CourseAccess.for_user(request.user)
-    if not scope.founder or data.get("ownerId", request.user.pk) != request.user.pk:
+    if not scope.track or data.get("ownerId", request.user.pk) != request.user.pk:
         raise Problem("forbidden", 403)
     subject = data.get("subject")
-    if not isinstance(subject, str) or not any(g.subject_id == subject for g in scope.choices):
-        raise Problem("empty", 404)
-    scope.founder.selected_id = subject
-    scope.founder.save(update_fields=["selected"])
+    if not isinstance(subject, str):
+        raise Problem()
+    if scope.founder:
+        if not any(g.subject_id == subject for g in scope.choices):
+            raise Problem("empty", 404)
+        scope.founder.selected_id = subject
+        scope.founder.save(update_fields=["selected"])
+    else:
+        # Selecting a coming-soon page never grants a course.
+        if subject not in subjects_for(scope.track):
+            raise Problem("forbidden", 403)
+        StudySettings.objects.update_or_create(user=request.user, defaults={"selected_id": subject})
+        # The reverse relation may already be cached on this request's User.
+        request.user.refresh_from_db()
     return state_for(request)
 
 
@@ -253,40 +296,75 @@ def read(request, data):
 @post
 def bookmark(request, data):
     row, _ = TopicState.objects.get_or_create(user=request.user, topic=topic_for(request, data))
-    row.saved = not row.saved
+    row.saved = data.get("saved")
+    if type(row.saved) is not bool:
+        raise Problem()
     row.save(update_fields=["saved"])
     return state_for(request)
 
 
 @post
+def daily_limit(request, data):
+    limit = data.get("limit")
+    if type(limit) is not int or not 0 <= limit <= 20:
+        raise Problem()
+    StudySettings.objects.update_or_create(user=request.user, defaults={"daily_limit": limit})
+    return state_for(request)
+
+
+@post
 def review(request, data):
-    if data.get("ownerId", request.user.pk) != request.user.pk:
-        raise Problem("auth", 403)
-    card = lookup(request.course.cards(), data, "cardId")
+    card_id = identifier(data, "cardId")
     event, rating = data.get("eventId"), data.get("rating")
     if not isinstance(event, str) or not 1 <= len(event) <= 128 or type(rating) is not int or not 1 <= rating <= 4:
         raise Problem()
     now = timezone.now()
+    previous = Review.objects.filter(user=request.user, event=event).first()
     try:
         at = parse_datetime(data["at"]) if "at" in data else now
-        if not at or timezone.is_naive(at) or at > now + timedelta(minutes=5) or at < now - timedelta(days=365):
-            raise Problem()
+        if not at or timezone.is_naive(at):
+            raise Problem("invalid_at")
     except (ValueError, TypeError, OverflowError):
-        raise Problem()
-    row, created = Review.objects.get_or_create(
-        user=request.user, event=event, defaults={"card": card, "rating": rating, "at": at},
-    )
-    if row.card_id != card.pk or row.rating != rating:
-        raise Problem("conflict", 409)
-    if created:
+        raise Problem("invalid_at")
+    fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    if previous:
+        if previous.fingerprint and fingerprint != previous.fingerprint:
+            raise Problem("conflict", 409)
+        if (previous.card_id != card_id or previous.rating != rating
+                or ("at" in data and previous.at != at)):
+            raise Problem("conflict", 409)
+    else:
+        if at > now + timedelta(minutes=5) or at < now - timedelta(days=365):
+            raise Problem("invalid_at")
+        card = request.course.cards().filter(pk=card_id).first()
+        if not card:
+            if Flashcard.objects.filter(pk=card_id, topic__subject_id=request.course.subject).filter(
+                    Q(published=False) | Q(topic__published=False)).exists():
+                raise Problem("archived", 410)
+            raise Problem("empty", 404)
+        if data.get("revision", card.version) != card.version:
+            raise Problem("archived", 410)
+        schedule = Schedule.objects.filter(user=request.user, card=card).first()
+        if not schedule:
+            if card.topic_id not in daily.unlocked(request.user, request.course):
+                raise Problem("locked", 409)
+            limit, used = daily.budget(request.user, now)
+            if used >= limit:
+                raise Problem("daily_limit", 409)
+        Review.objects.create(user=request.user, event=event, card=card, rating=rating, at=at,
+                              card_revision=card.version, received_at=now, fingerprint=fingerprint,
+                              scheduler=daily.VERSION)
         # Replay in a deterministic order, including late-arriving offline events.
-        scheduler = Scheduler(desired_retention=0.90, enable_fuzzing=False)
+        scheduler = daily.scheduler()
         events = Review.objects.filter(user=request.user, card=card).order_by("at", "event")
         fsrs_card = Card(card_id=card.pk)
         for entry in events:
             fsrs_card, _ = scheduler.review_card(fsrs_card, Rating(entry.rating), entry.at.astimezone(UTC))
         Schedule.objects.update_or_create(user=request.user, card=card,
-                                          defaults={"state": fsrs_card.to_dict(), "due": fsrs_card.due})
+                                          defaults={"introduced": schedule.introduced if schedule else timezone.localdate(now),
+                                                    "state": fsrs_card.to_dict(), "due": fsrs_card.due})
+    if data.get("ackOnly") is True:
+        return {"ack": event, "ownerId": request.user.pk, "subject": request.course.subject}
     return state_for(request)
 
 
@@ -296,14 +374,20 @@ def start(request, data):
     if mode not in ("quiz", "test", "exam"):
         raise Problem()
     user = request.user
-    topic = None if mode == "exam" else topic_for(request, data)
+    mini = data.get("purpose") == "mini"
+    number = data.get("form", 1)
+    if type(number) is not int or not 1 <= number <= (3 if mode == "quiz" else 1):
+        raise Problem()
+    if mini and (mode != "test" or data.get("topicId") is not None):
+        raise Problem()
+    purpose = "mini" if mini else "exam" if mode == "exam" else "practice"
+    topic = None if mini or mode == "exam" else topic_for(request, data)
     existing = active(request.course)
     if existing:
-        if existing.mode == mode and existing.topic_id == (topic.pk if topic else None):
+        if existing.mode == mode and existing.form == number and existing.topic_id == (topic.pk if topic else None):
             return exam.play(existing)
         raise Problem("conflict", 409)
-    # Preserve the legacy global one-active-attempt invariant without exposing its content.
-    if user.attempt_set.filter(finished_at=None).exists():
+    if user.attempt_set.filter(subject_id=request.course.subject, finished_at=None).exists():
         raise Problem("conflict", 409)
     deadline = None
     if mode == "exam":
@@ -315,12 +399,18 @@ def start(request, data):
         title = request.course.grant.subject.title
         deadline = timezone.now() + timedelta(minutes=exam.AssessmentBlueprint.minutes)
     else:
-        questions = exam.practice_questions(topic, mode)
-        if not questions:
+        forms = definitions(request.course.topics())
+        form = forms.get((topic.pk if topic else None, mode, number))
+        if not form:
             raise Problem("empty", 409)
-        title = topic.title
+        seen = {q["family"] for items in request.course.attempts().values_list("questions", flat=True)
+                for q in items if "family" in q}
+        questions = [exam.snapshot(q, q.family not in seen, mode == "quiz") for q in form.questions]
+        title = "Мини-проверка · Системы счисления и логика" if mini else topic.title
+        if mode == "quiz":
+            title += f" · Квиз {number}"
     return exam.play(Attempt.objects.create(user=user, subject_id=request.course.subject,
-                                            mode=mode, title=title, topic=topic,
+                                            mode=mode, title=title, topic=topic, form=number, purpose=purpose,
                                             questions=questions, deadline=deadline))
 
 
@@ -340,7 +430,7 @@ def validate_answer(q, values, quiz):
 
 @post
 def answer(request, data):
-    a = lookup(request.course.attempts(), data, "attemptId")
+    a = lookup(request.course.attempts().select_for_update(of=("self",)), data, "attemptId")
     if a.finished_at or (a.deadline and a.deadline <= timezone.now()):
         raise Problem("expired", 409)
     qid = identifier(data, "questionId")
@@ -364,4 +454,23 @@ def answer(request, data):
 @post
 def finish(request, data):
     a = lookup(request.course.attempts(), data, "attemptId")
-    return exam.result(finalize(a, timezone.now()))
+    return exam.result(finalize(a))
+
+
+@post(course=False)
+def save_plan(request, data):
+    from .planner import planner, valid
+    scope = CourseAccess.for_user(request.user)
+    current = planner(request.user, scope) if scope.track else None
+    if not current or data.get("track") != scope.track:
+        raise Problem("forbidden", 403)
+    if type(data.get("version")) is not int or data["version"] != current["version"]:
+        raise Problem("conflict", 409)
+    saved = {"version": current["version"] + 1}
+    if data.get("reset") is not True:
+        if not valid(data, current["rows"]):
+            raise Problem()
+        saved.update({key: data[key] for key in ("track", "target", "manual", "locked", "scores", "date")})
+    StudySettings.objects.update_or_create(user=request.user, defaults={"plan": saved})
+    request.user.refresh_from_db()
+    return state_for(request)

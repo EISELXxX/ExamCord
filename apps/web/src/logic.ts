@@ -67,6 +67,9 @@ export function storeLocal(key: string, value: unknown) {
 }
 export function appKey(state: State) {
   const base = 'orbit:' + (state.user?.id ?? 'guest') + ':'
-  return state.user?.founderSubjects ? base + state.user.course?.subject + ':' : base
+  const code = state.user?.selectedSubject ?? state.user?.course?.subject
+  // Preserve existing founder keys and the original student informatics key.
+  if (!state.user || (!state.user.founderSubjects && code === 'informatics')) return base
+  return base + (code || 'unassigned') + ':'
 }
 export type Goal = { score: number; date: string }

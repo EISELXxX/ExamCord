@@ -73,6 +73,7 @@ class EditorFlowTests(TestCase):
         learner = Client()
         beta, _ = m.BetaAccess.issue("Student", "infomat")
         learner.force_login(beta.user)
+        learner.defaults["HTTP_X_ORBIT_SESSION"] = learner.get("/api/v1/state/").json()["user"]["session"]
 
         def student(path="state", **payload):
             url = f"/api/v1/{path}/"
@@ -107,7 +108,11 @@ class EditorFlowTests(TestCase):
         self.assertEqual(student()["topics"], [])
         release()
         topic = student()["topics"][0]
-        self.assertEqual((topic["body"], len(topic["cards"]), topic["quizCount"]), ("Текст", 1, 1))
+        self.assertEqual((topic["body"], len(topic["cards"]), topic["quizCount"]), ("Текст", 1, 0))
+        with m._publication_writes():
+            for i in range(4):
+                m.Question.objects.create(topic=self.topic, skill_id=skill, text=f"Task {i}", published=True,
+                                          options=json.loads(question["options"]), correct=["A"], explanation="Answer")
         play = student("attempts/start", topicId=self.topic.pk, mode="quiz")
         qid = play["questions"][0]["id"]
         self.assertNotIn("correct", play["questions"][0])

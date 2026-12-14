@@ -46,18 +46,23 @@ def public(q):
     return {k: q[k] for k in ("id", "kind", "text", "context", "options", "pairs")}
 
 
-def snapshot(q, fresh):
+def snapshot(q, fresh, assisted=False):
+    skill = q.skill
+    curriculum = q.topic.program_id()
     return {
         "id": q.pk, "kind": q.kind, "text": q.text, "context": q.context,
         "options": q.options, "pairs": q.pairs, "correct": q.correct,
         "explanation": q.explanation, "family": q.family, "revision": q.version,
-        "fresh": fresh,
+        "fresh": fresh, "assisted": assisted, "scoring": "v1",
+        "subject": q.topic.subject_id, "curriculum": curriculum, "topic": q.topic_id,
+        "skills": [{"id": skill.pk, "title": skill.title}] if skill else [],
     }
 
 
 def play(attempt):
     return {
         "id": attempt.pk, "subject": attempt.subject_id, "title": attempt.title, "mode": attempt.mode,
+        "purpose": attempt.purpose, "form": attempt.form,
         "topicId": attempt.topic_id, "deadline": attempt.deadline,
         "questions": [public(q) for q in attempt.questions], "answers": attempt.answers,
         "feedback": {str(q["id"]): feedback(q) for q in attempt.questions
@@ -65,7 +70,13 @@ def play(attempt):
     }
 
 
+def freeze(attempt):
+    return {str(q["id"]): [points(q["kind"], q["correct"], attempt.answers.get(str(q["id"]), [])),
+                            max_points(q["kind"])] for q in attempt.questions}
+
+
 def result(attempt):
+    scores = attempt.outcome if attempt.outcome is not None else freeze(attempt)
     corrections = {}
     for correction in attempt.corrections.all():
         qid = correction.item.revision.object_id
@@ -75,10 +86,10 @@ def result(attempt):
     original = 0
     for q in attempt.questions:
         answer = attempt.answers.get(str(q["id"]), [])
-        score = points(q["kind"], q["correct"], answer)
+        score, maximum = scores[str(q["id"])]
         original += score
         items.append({
-            **public(q), **feedback(q), "answer": answer, "maxScore": max_points(q["kind"]),
+            **public(q), **feedback(q), "answer": answer, "maxScore": maximum,
             "score": score,
         })
         fix = corrections.get(q["id"])
@@ -87,6 +98,7 @@ def result(attempt):
     return {
         **({"originalScore": original} if corrections else {}),
         "id": attempt.pk, "subject": attempt.subject_id, "title": attempt.title, "mode": attempt.mode,
+        "purpose": attempt.purpose, "form": attempt.form,
         "topicId": attempt.topic_id, "finishedAt": attempt.finished_at,
         "seconds": max(0, int((attempt.finished_at - attempt.started_at).total_seconds())),
         "score": sum(x["score"] for x in items), "maxScore": sum(x["maxScore"] for x in items),
@@ -103,8 +115,9 @@ def level(history):
             continue
         for q in a.questions:
             if q["fresh"]:
-                earned += points(q["kind"], q["correct"], a.answers.get(str(q["id"]), []))
-                possible += max_points(q["kind"])
+                score, maximum = (a.outcome or freeze(a))[str(q["id"])]
+                earned += score
+                possible += maximum
         if possible >= 3 * AssessmentBlueprint.points:
             break
     if possible < 2 * AssessmentBlueprint.points:
@@ -222,7 +235,7 @@ def exam_questions(scope, now):
     return [snapshot(q, not exposure(q)) for q in selected], None
 
 
-def practice_questions(topic, mode):
-    pool = list(topic.questions.filter(published=True, mode=mode))
-    size = 5 if mode == "quiz" else 20
-    return [snapshot(q, False) for q in RNG.sample(pool, min(size, len(pool)))]
+def practice_questions(topic, mode, number=1):
+    from .forms import definitions
+    definition = definitions([topic]).get((topic.pk, mode, number))
+    return [snapshot(q, True, mode == "quiz") for q in definition.questions] if definition else []

@@ -40,7 +40,7 @@ class LessonParserTests(SimpleTestCase):
 
 
 class StudentLessonTests(ReleaseFixture, TestCase):
-    def test_full_test_uses_twenty_distinct_questions_and_quiz_stays_short(self):
+    def test_full_test_uses_ten_distinct_questions_and_quiz_stays_short(self):
         from .assessment import practice_questions
 
         self.initial()
@@ -51,7 +51,7 @@ class StudentLessonTests(ReleaseFixture, TestCase):
                     q.pop("skill")
                     q.update(mode=mode, text=f"{mode} {index}", family=f"{mode}-{index}")
                     m.Question.objects.create(topic=self.topic, skill_id=self.skill, **q)
-        for mode, count in (("test", 20), ("quiz", 5)):
+        for mode, count in (("test", 10), ("quiz", 5)):
             rows = practice_questions(self.topic, mode)
             self.assertEqual(len(rows), count)
             self.assertEqual(len({row["id"] for row in rows}), count)

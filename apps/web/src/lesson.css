@@ -33,7 +33,7 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.lesson-switch button[aria-pressed='true'] {
+.lesson-switch button[aria-pressed="true"] {
   background: var(--surface);
   color: var(--accent);
   box-shadow: 0 2px 5px #1d214412;
@@ -306,4 +306,38 @@
   .lesson-switch button {
     transition: none;
   }
+}
+
+.lesson-picker {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: var(--lr-muted);
+  font-size: 14px;
+  font-weight: 650;
+  margin-bottom: 14px;
+}
+.lesson-picker select {
+  min-width: 0;
+  flex: 1;
+  padding: 10px 12px;
+  font: inherit;
+  text-overflow: ellipsis;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.lr-article > .lr-rich h3 {
+  margin: 1.65em 0 0.65em;
+  line-height: 1.38;
+  font-size: 1.1em;
+  letter-spacing: -0.015em;
+}
+.lr-article > .lr-rich .lr-table tbody tr:nth-child(even) {
+  background: var(--sub);
+}
+.lesson-next svg {
+  flex-shrink: 0;
 }

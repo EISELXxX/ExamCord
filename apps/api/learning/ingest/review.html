@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src file:; connect-src 'none'">
+<title>Orbit · Сверка OCR</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.5 system-ui;background:#f6f6fc;color:#192340;margin:2vw}
+header,nav,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+strong{font-size:21px}header{justify-content:space-between}
+button,select,input,textarea{color:inherit;font:inherit;background:white;border:1px solid #d8daef;border-radius:12px;padding:9px}
+button{cursor:pointer}button.primary{background:#6040c9;color:white}button:disabled{opacity:.55;cursor:default}
+main{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
+figure,article{margin:0;background:white;border-radius:18px;padding:16px;min-width:0}
+figure{height:72vh;overflow:auto}img{width:100%;cursor:zoom-in}img.big{width:auto;cursor:zoom-out}
+textarea{font:15px/1.5 Consolas,monospace;resize:vertical;width:100%;height:44vh;margin:12px 0}
+input{width:80px}select{max-width:100%}#info{color:#66508d}pre{white-space:pre-wrap}
+@media(max-width:850px){main{grid-template-columns:1fr}figure{height:42vh}}
+</style>
+<header><strong>Orbit · Сверка OCR</strong><output id="progress"></output><button id="save" class="primary">Скачать truth.json</button></header>
+<p>Выбери группу. Нажми «Начать» и исправь весь текст по фото, сохраняя строки. Щелчок по фото увеличит его. Укажи число проверенных критичных знаков или ячеек и сколько из них OCR исказил. Подтверди только после сверки. При смене окна таймер остановится.</p>
+<nav><select id="pick" aria-label="Страница"></select><span id="info"></span><button id="timer">Начать</button><b id="time"></b></nav>
+<main><figure><img id="photo" alt="Снимок страницы"></figure>
+<article><select id="group" aria-label="Группа"><option value="">Выбери группу</option><option value="ru">Русский</option><option value="kk">Казахский</option><option value="code">Код</option><option value="formula">Формулы</option><option value="table">Таблицы</option><option value="handwriting">Рукопись</option></select>
+<textarea id="edit" aria-label="Эталон" spellcheck="false"></textarea>
+<section><label>Проверено <input id="count" type="number" min="0"></label><label>Ошибок <input id="errors" type="number" min="0"></label><button id="ok">Подтвердить</button></section>
+<details><summary>Исходное распознавание</summary><pre id="raw"></pre></details>
+<p id="status" role="status"></p></article></main>
+<script>
+const pages=/*PAGES*/, el=id=>document.getElementById(id)
+let i=0,start=null
+const drafts=pages.map((p,j)=>{
+ el('pick').add(new Option((j+1)+' · '+p.name+' / '+p.page,j))
+ let d={text:p.text,group:'',count:'',errors:'',ms:0,ok:false}
+ try{Object.assign(d,JSON.parse(localStorage.getItem('orbit-c3:'+p.preview+':'+p.sha256+':'+p.page)))}catch{}
+ return d
+})
+function store(){
+ let p=pages[i],d=drafts[i]
+ try{localStorage.setItem('orbit-c3:'+p.preview+':'+p.sha256+':'+p.page,JSON.stringify(d))}catch{el('status').textContent='Хранилище недоступно. Скачай эталоны перед закрытием.'}
+ el('pick').options[i].text=(d.ok?'✓ ':'')+(i+1)+' · '+p.name+' / '+p.page
+ el('progress').textContent='Сверено '+drafts.filter(x=>x.ok).length+' из '+pages.length
+ el('save').disabled=!drafts.some(x=>x.ok)
+}
+function clock(){
+ let ms=drafts[i].ms+(start===null?0:performance.now()-start)
+ el('time').textContent=(ms/1000).toFixed(0)+' с'
+}
+function stop(){
+ if(start!==null){drafts[i].ms+=performance.now()-start;start=null;store()}
+ el('timer').textContent='Начать';el('edit').readOnly=true;clock()
+}
+function show(){
+ let p=pages[i],d=drafts[i]
+ el('pick').value=i;el('photo').src='../../previews/'+p.preview;el('photo').className=''
+ el('photo').parentElement.scrollTo(0,0)
+ el('raw').textContent=p.text;el('info').textContent='Уверенность OCR · '+p.confidence+'%'
+ el('edit').value=d.text;el('edit').scrollTop=0
+ for(let k of ['group','count','errors'])el(k).value=d[k]
+ el('status').textContent=d.ok?'Проверено':''
+ stop();store()
+}
+el('timer').onclick=()=>{
+ if(start!==null)return stop()
+ start=performance.now();el('timer').textContent='Пауза';el('edit').readOnly=false;el('edit').focus()
+}
+window.addEventListener('blur',stop);window.addEventListener('pagehide',stop)
+el('pick').onchange=()=>{stop();i=Number(el('pick').value);show()}
+el('photo').onclick=()=>el('photo').classList.toggle('big')
+for(let k of ['group','count','errors','edit'])el(k).oninput=()=>{
+ const d=drafts[i];d[k==='edit'?'text':k]=el(k).value;d.ok=false;el('status').textContent='';store()
+}
+el('ok').onclick=()=>{
+ stop();const d=drafts[i]
+ if(!d.ms||!d.group||!d.text.trim()||[d.count,d.errors].some(x=>!/^\d+$/.test(x))||+d.errors>+d.count){
+ el('status').textContent='Нужны время, группа, текст и корректные счётчики.';return}
+ d.ok=true;store();let next=drafts.findIndex(x=>!x.ok)
+ if(next!==-1)i=next
+ show()
+}
+el('save').onclick=()=>{
+ stop()
+ let rows=pages.flatMap(({page,sha256},j)=>{
+  let d=drafts[j]
+  return d.ok?[{page,sha256,class:d.group,text:d.text,minutes:d.ms/60000,critical_total:+d.count,critical_errors:+d.errors}]:[]
+ })
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}))
+ a.download='truth.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+setInterval(clock,500);show()
+</script></html>

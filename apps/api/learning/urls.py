@@ -1,8 +1,13 @@
 from django.urls import path
 
-from . import views
+from . import views, books, social
 
 urlpatterns = [
+    path("social/", social.social),
+    path("plan/", views.save_plan),
+    path("cards/limit/", views.daily_limit),
+    path("books/", books.books),
+    path("books/<int:book>/<int:page>/", books.books),
     path("state/", views.state),
     path("auth/register/", views.register),
     path("auth/login/", views.login),

@@ -1,5 +1,6 @@
 """Append score adjustments without changing an attempt's questions or submitted answers."""
 from django.db import connection, transaction
+from django.utils import timezone
 
 from . import assessment
 from .models import Attempt, PublicationItem, Question, ResultCorrection, _publication_writes
@@ -34,14 +35,16 @@ def apply_key(item):
 
 
 @transaction.atomic
-def finalize(attempt, when):
+def finalize(attempt, when=None):
     # Both paths lock questions in ascending order before touching attempts.
     ids = [q["id"] for q in attempt.questions]
     list(Question.objects.select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
     row = Attempt.objects.select_for_update().get(pk=attempt.pk)
     if row.finished_at is None:
+        when = when or timezone.now()
         row.finished_at = min(when, row.deadline) if row.deadline else when
-        row.save(update_fields=["finished_at"])
+        row.outcome = assessment.freeze(row)
+        row.save(update_fields=["finished_at", "outcome"])
         fixes = PublicationItem.objects.filter(
             operation="key", revision__object_id__in=ids, publication__subject_id=row.subject_id,
         ).select_related("revision").order_by("pk")

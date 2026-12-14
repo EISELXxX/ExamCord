@@ -7,6 +7,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase
 from django.utils import timezone
 
+from .views import session_tag
 from .models import (Attempt, BetaAccess, ContentRevision, Flashcard, Review, Schedule, StudentTrack,
                      SubjectAccess, Topic)
 
@@ -72,7 +73,8 @@ class UpgradeTests(TestCase):
         self.assertEqual(Attempt.objects.get(pk=previous.pk).subject_id, "informatics")
 
         def post(path, **data):
-            response = self.client.post("/api/v1/" + path + "/", data, content_type="application/json")
+            response = self.client.post("/api/v1/" + path + "/", data, content_type="application/json",
+                                        HTTP_X_ORBIT_SESSION=session_tag(self.client.session.session_key))
             self.assertEqual(response.status_code, 200)
             return response.json()
 

@@ -1,75 +1,120 @@
-import { lazy, Suspense } from 'react'
-import { diagramText, StudyFigure } from './StudyFigure'
-import { ru as t } from './learning.ru'
-import { ListTree, ChevronDown } from 'lucide-react'
+import { describesCellAnchors, spreadsheetText } from "./spreadsheetText";
+import { BoardLab, RadixLab, LessonParagraph } from "./LessonLab";
+import { lazy, Suspense } from "react";
+import { diagramText, StudyFigure } from "./StudyFigure";
+import { ru as t } from "./learning.ru";
+import { ListTree, ChevronDown } from "lucide-react";
 
-type RichProps = { text: string; chapters?: string[] }
+type RichProps = { text: string; chapters?: string[]; start?: number };
 
-function Contents({ chapters }: { chapters: string[] }) {
+function Contents({
+  chapters,
+  sections = false,
+}: {
+  chapters: string[];
+  sections?: boolean;
+}) {
   return (
     <details className="lesson-outline">
       <summary>
         <ListTree size={18} aria-hidden />
         {t.outline}
-        <span>{t.chapters(chapters.length)}</span>
+        <span>
+          {sections ? t.sections(chapters.length) : t.chapters(chapters.length)}
+        </span>
         <ChevronDown size={16} aria-hidden />
       </summary>
       {chapters.map((chapter, i) => (
         <button
-          key={chapter}
+          key={i}
           type="button"
           onClick={(e) => {
-            const menu = e.currentTarget.closest('details')
-            if (!menu?.parentElement) return
-            const heading = Array.from(menu.parentElement.querySelectorAll('h2')).find(
-              (h) => h.textContent?.trim() === chapter,
-            )
-            if (!heading) return
-            menu.open = false
-            heading.tabIndex = -1
-            heading.focus({ preventScroll: true })
-            heading.scrollIntoView({ block: 'start' })
+            const menu = e.currentTarget.closest("details");
+            if (!menu?.parentElement) return;
+            const heading = menu.parentElement.querySelectorAll(
+              sections ? "h3" : "h2",
+            )[i];
+            if (!heading) return;
+            menu.open = false;
+            heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
+            heading.scrollIntoView({ block: "start" });
           }}
         >
-          <span>{String(i + 1).padStart(2, '0')}</span>
-          {chapter}
+          <span>{String(i + 1).padStart(2, "0")}</span>
+          {sections ? chapter.replace(/[\x60*_]/g, "") : chapter}
         </button>
       ))}
     </details>
-  )
+  );
 }
 
 // A blank course should not download the parser, formula fonts or the math renderer.
 const Markdown = lazy(async () => {
-  const [{ default: Renderer }, { default: gfm }, { default: math }, { default: katex }] = await Promise.all([
-    import('react-markdown'),
-    import('remark-gfm'),
-    import('remark-math'),
-    import('rehype-katex'),
-    import('katex/dist/katex.min.css'),
-  ])
+  const [
+    { default: Renderer },
+    { default: gfm },
+    { default: math },
+    { default: katex },
+  ] = await Promise.all([
+    import("react-markdown"),
+    import("remark-gfm"),
+    import("remark-math"),
+    import("rehype-katex"),
+    import("katex/dist/katex.min.css"),
+  ]);
   return {
-    default: function Rich({ text, chapters }: RichProps) {
+    default: function Rich({ text, chapters, start }: RichProps) {
+      const subsections =
+        start !== undefined && !chapters
+          ? Array.from(text.matchAll(/^### (.+)$/gm), (match) => match[1])
+          : [];
       return (
         <>
           {chapters && chapters.length > 1 && <Contents chapters={chapters} />}
+          {subsections.length >= 3 && (
+            <Contents chapters={subsections} sections />
+          )}
           <Renderer
             skipHtml
-            remarkPlugins={[gfm, math]}
+            remarkPlugins={[
+              gfm,
+              [math, { singleDollarTextMath: !describesCellAnchors(text) }],
+            ]}
             rehypePlugins={[[katex, { trust: false, throwOnError: false }]]}
             components={{
+              p: LessonParagraph,
               pre: ({ node, children }) => {
-                const code = node?.children[0]
+                const code = node?.children[0];
                 if (
-                  code?.type === 'element' &&
-                  code.tagName === 'code' &&
+                  code?.type === "element" &&
+                  code.tagName === "code" &&
                   Array.isArray(code.properties.className) &&
-                  code.properties.className.includes('language-orbit') &&
-                  code.children[0]?.type === 'text'
+                  code.properties.className.includes("language-orbit") &&
+                  code.children[0]?.type === "text"
                 ) {
-                  return <StudyFigure source={code.children[0].value} />
+                  return <StudyFigure source={code.children[0].value} />;
                 }
-                return <pre>{children}</pre>
+                if (
+                  code?.type === "element" &&
+                  code.tagName === "code" &&
+                  Array.isArray(code.properties.className)
+                ) {
+                  const lang = String(code.properties.className[0]).replace(
+                    /^language-/,
+                    "",
+                  );
+                  if (lang === "orbit-board") return <BoardLab />;
+                  if (lang === "orbit-radix") return <RadixLab />;
+                  if (["python", "sql", "html", "css"].includes(lang))
+                    return (
+                      <div className="learn-code">
+                        <div>{lang}</div>
+                        <pre>{children}</pre>
+                      </div>
+                    );
+                }
+                return <pre>{children}</pre>;
               },
               a: ({ href, children }) => (
                 <a href={href} rel="noopener noreferrer" target="_blank">
@@ -77,8 +122,8 @@ const Markdown = lazy(async () => {
                 </a>
               ),
               img: ({ src, alt }) =>
-                typeof src === 'string' && /^\/(?![/\\])/.test(src) ? (
-                  <img src={src} alt={alt || ''} loading="lazy" />
+                typeof src === "string" && /^\/(?![/\\])/.test(src) ? (
+                  <img src={src} alt={alt || ""} loading="lazy" />
                 ) : (
                   <span>{alt}</span>
                 ),
@@ -89,26 +134,29 @@ const Markdown = lazy(async () => {
               ),
             }}
           >
-            {text}
+            {spreadsheetText(text)}
           </Renderer>
         </>
-      )
+      );
     },
-  }
-})
+  };
+});
 
-export function Rich({ text, chapters }: RichProps) {
-  if (!text) return null
-  const fallback = <span className="lr-plain">{diagramText(text)}</span>
+export function Rich({ text, chapters, start }: RichProps) {
+  if (!text) return null;
+  const fallback = <span className="lr-plain">{diagramText(text)}</span>;
   return (
-    <div className="lr-rich">
+    <div
+      className="lr-rich"
+      style={start ? { counterReset: "chapter " + start } : undefined}
+    >
       {/[#*$_\x60~\[\]|\n]/.test(text) ? (
         <Suspense fallback={fallback}>
-          <Markdown text={text} chapters={chapters} />
+          <Markdown text={text} chapters={chapters} start={start} />
         </Suspense>
       ) : (
         fallback
       )}
     </div>
-  )
+  );
 }

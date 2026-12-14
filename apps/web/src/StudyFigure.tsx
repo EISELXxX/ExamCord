@@ -48,7 +48,7 @@ export function parseDiagram(source: string): Diagram | null {
 
 // The first render and the reading timer should only see words a student can read.
 export function diagramText(markdown: string) {
-  return markdown.replace(
+  return markdown.replace(/^ {0,3}(`{3,}|~{3,})orbit-(?:radix|board)[ \t]*\r?\n([\s\S]*?)^ {0,3}\1[ \t]*\r?$/gm, '$2').replace(
     /^ {0,3}(`{3,}|~{3,})orbit[ \t]*\r?\n([\s\S]*?)(?:^ {0,3}\1[ \t]*\r?$|(?![\s\S]))/gm,
     (_, _fence, source: string) => {
       const figure = parseDiagram(source)

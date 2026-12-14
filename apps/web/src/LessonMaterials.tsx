@@ -1,14 +1,22 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, BookOpen, BookMarked, ChevronDown, Clock3, ExternalLink, PencilLine } from 'lucide-react'
-import type { Topic } from './api'
-import { ru as t } from './learning.ru'
-import { Rich } from './Rich'
-import { diagramText } from './StudyFigure'
-import { lessonChapters } from './logic'
+import { useRef, useState, type ReactNode } from "react";
+import {
+  ArrowRight,
+  BookOpen,
+  BookMarked,
+  ChevronDown,
+  Clock3,
+  ExternalLink,
+  PencilLine,
+} from "lucide-react";
+import type { Topic } from "./api";
+import { ru as t } from "./learning.ru";
+import { Rich } from "./Rich";
+import { diagramText } from "./StudyFigure";
+import { lessonChapters } from "./logic";
 
-type View = 'lesson' | 'exercises' | 'books'
+type View = "lesson" | "exercises" | "books";
 
-function Exercises({ rows }: { rows: NonNullable<Topic['exercises']> }) {
+function Exercises({ rows }: { rows: NonNullable<Topic["exercises"]> }) {
   return (
     <>
       <p className="lesson-hint">{t.selfPractice}</p>
@@ -35,10 +43,10 @@ function Exercises({ rows }: { rows: NonNullable<Topic['exercises']> }) {
         </section>
       ))}
     </>
-  )
+  );
 }
 
-function Books({ rows }: { rows: NonNullable<Topic['books']> }) {
+function Books({ rows }: { rows: NonNullable<Topic["books"]> }) {
   return (
     <>
       <p className="lesson-hint">{t.pdfHelp}</p>
@@ -47,7 +55,12 @@ function Books({ rows }: { rows: NonNullable<Topic['books']> }) {
           {book.chapter && rows[i - 1]?.chapter !== book.chapter && (
             <h2 className="lesson-chapter">{book.chapter}</h2>
           )}
-          <a className="lesson-book" href={book.href} target="_blank" rel="noopener noreferrer">
+          <a
+            className="lesson-book"
+            href={book.href.replace(/^https:\/\/books\.okulyk\.com\/(\d+)\/\1\.pdf#page=(\d+)$/, "/books/$1?page=$2")}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             <span className="lr-mini">
               <BookMarked size={19} aria-hidden />
             </span>
@@ -60,29 +73,95 @@ function Books({ rows }: { rows: NonNullable<Topic['books']> }) {
         </div>
       ))}
     </>
-  )
+  );
 }
 
-export function LessonMaterials({ topic, children }: { topic: Topic; children: ReactNode }) {
-  const { body, exercises = [], books = [] } = topic
-  const [view, setView] = useState<View>('lesson')
-  const practice = useRef<HTMLButtonElement>(null)
+export function LessonMaterials({
+  topic,
+  children,
+}: {
+  topic: Topic;
+  children: ReactNode;
+}) {
+  const { body, exercises = [], books = [] } = topic;
+  const [view, setView] = useState<View>("lesson");
+  const [chapter, setChapter] = useState("");
+  const chapters = lessonChapters(topic);
+  const parts = body?.split(/^## /m) ?? [];
+  const aligned =
+    chapters.length > 1 &&
+    parts.length === chapters.length + 1 &&
+    chapters.every((name, i) => parts[i + 1].split("\n")[0].trim() === name);
+  const selected = aligned ? chapters.indexOf(chapter) : -1;
+  const text = selected < 0 ? body : "## " + parts[selected + 1];
+  const tasks =
+    selected < 0
+      ? exercises
+      : exercises.filter((row) => row.chapter === chapter);
+  const sources =
+    selected < 0 ? books : books.filter((row) => row.chapter === chapter);
+  const picker = useRef<HTMLSelectElement>(null);
+  const practice = useRef<HTMLButtonElement>(null);
   const materials = [
-    { id: 'lesson', label: t.lesson, icon: BookOpen, count: 0 },
-    { id: 'exercises', label: t.exercises, icon: PencilLine, count: exercises.length },
-    { id: 'books', label: t.textbooks, icon: BookMarked, count: books.length },
-  ] as const
-  const minutes = Math.max(1, Math.ceil(diagramText(body).trim().split(/\s+/).length / 160))
+    { id: "lesson", label: t.lesson, icon: BookOpen, count: 0 },
+    {
+      id: "exercises",
+      label: t.exercises,
+      icon: PencilLine,
+      count: tasks.length,
+    },
+    {
+      id: "books",
+      label: t.textbooks,
+      icon: BookMarked,
+      count: sources.length,
+    },
+  ] as const;
+  const minutes = Math.max(
+    1,
+    Math.ceil(
+      diagramText(text || "")
+        .trim()
+        .split(/\s+/).length / 160,
+    ),
+  );
   return (
     <>
+      {aligned && (
+        <label className="lesson-picker">
+          <span>{t.subtopic}</span>
+          <select
+            ref={picker}
+            value={chapter}
+            onChange={(e) => {
+              const name = e.target.value;
+              setChapter(name);
+              if (
+                name &&
+                ((view === "books" && !books.some((b) => b.chapter === name)) ||
+                  (view === "exercises" &&
+                    !exercises.some((e) => e.chapter === name)))
+              )
+                setView("lesson");
+            }}
+          >
+            <option value="">{t.wholeLesson}</option>
+            {chapters.map((name, index) => (
+              <option key={name} value={name}>
+                {index + 1}. {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {(books.length > 0 || exercises.length > 0) && (
         <nav aria-label={t.lessonNav} className="lesson-switch">
           {materials.map(({ id, label, icon: Icon, count }) =>
-            id === 'lesson' || count ? (
+            id === "lesson" || count ? (
               <button
                 key={id}
                 type="button"
-                ref={id === 'exercises' ? practice : undefined}
+                ref={id === "exercises" ? practice : undefined}
                 aria-pressed={view === id}
                 onClick={() => setView(id)}
               >
@@ -94,7 +173,7 @@ export function LessonMaterials({ topic, children }: { topic: Topic; children: R
           )}
         </nav>
       )}
-      {view === 'lesson' && (
+      {view === "lesson" && (
         <>
           {body && (
             <small className="lesson-time">
@@ -102,26 +181,48 @@ export function LessonMaterials({ topic, children }: { topic: Topic; children: R
               {t.readingTime(minutes)}
             </small>
           )}
-          <Rich text={body || t.noLesson} chapters={lessonChapters(topic)} />
-          {exercises.length > 0 && (
+          <Rich
+            start={selected < 0 ? 0 : selected}
+            key={chapter}
+            text={text || t.noLesson}
+            chapters={selected < 0 ? chapters : undefined}
+          />
+          {tasks.length > 0 && (
             <button
               type="button"
               className="lesson-next"
               onClick={() => {
-                setView('exercises')
-                practice.current?.focus({ preventScroll: true })
-                practice.current?.scrollIntoView({ block: 'start' })
+                setView("exercises");
+                practice.current?.focus({ preventScroll: true });
+                practice.current?.scrollIntoView({ block: "start" });
               }}
             >
               {t.nextPractice}
               <ArrowRight size={17} />
             </button>
           )}
-          {children}
+          {selected < 0 && children}
         </>
       )}
-      {view === 'exercises' && <Exercises rows={exercises} />}
-      {view === 'books' && <Books rows={books} />}
+      {view === "exercises" && <Exercises key={chapter} rows={tasks} />}
+      {view === "books" && <Books key={chapter} rows={sources} />}
+      {selected >= 0 && (
+        <button
+          type="button"
+          className="lesson-next"
+          onClick={() => {
+            setChapter(chapters[selected + 1] ?? "");
+            setView("lesson");
+            picker.current?.focus({ preventScroll: true });
+            picker.current?.scrollIntoView({ block: "center" });
+          }}
+        >
+          {chapters[selected + 1]
+            ? t.nextChapter + chapters[selected + 1]
+            : t.wholeLesson}
+          <ArrowRight size={17} />
+        </button>
+      )}
     </>
-  )
+  );
 }
