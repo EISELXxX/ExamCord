@@ -1,6 +1,6 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { X, ArrowRight, Compass, Sparkles } from 'lucide-react'
+import { X, ArrowRight, Compass } from 'lucide-react'
 import {
   post,
   type State,
@@ -32,24 +32,8 @@ const labels: Record<string, string> = {
   'reading-literacy': 'Грамотность чтения',
   'math-literacy': 'Мат. грамотность',
 }
-const formats: Record<string, string> = {
-  read: 'Конспекты',
-  visual: 'Схемы и карты',
-  practice: 'Задачи',
-  cards: 'Карточки',
-  test: 'Тесты',
-  timer: 'На время',
-}
-const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
-const titles = [
-  'О тебе',
-  'Твоё направление',
-  'Цель на ЕНТ',
-  'Сильные стороны',
-  'Как тебе удобнее учиться?',
-  'Ритм занятий',
-  'Твой стартовый план',
-]
+
+const titles = ['О тебе', 'Твоё направление', 'Цель на ЕНТ']
 export type Intake = {
   track: Track
   grade: string
@@ -64,12 +48,6 @@ export type Intake = {
   target: number
   date: string | null
   favorite: string
-  ratings: number[]
-  formats: string[]
-  challenges: string
-  minutes: number
-  days: number[]
-  time: string
 }
 type Score = { topic: number; correct: number; total: number }
 export type Placement = {
@@ -149,28 +127,27 @@ export function Welcome({
     <Sheet delay={5} title="Знакомься, ENTcord" close={() => done()}>
       <div className="start-hero">
         <div>
-          <b>Подготовка к ЕНТ</b>
+          <b>ЕНТ по предметам</b>
           <p>
-            Выбери цель. Узнай, какие темы уже даются легко и с чего начать
-            повторение.
+            Конспекты, учебники и тесты в одном месте. Выбирай любую тему и
+            занимайся в своём темпе.
           </p>
         </div>
         <img src="/orbit.webp" alt="" />
       </div>
       <p>
-        Читай конспекты, решай задания и возвращайся к карточкам, когда пора
-        повторять. Добавляй друзей, чтобы учиться вместе.
+        Нужно освежить тему после урока? Открой конспект, сверься с учебником и
+        проверь себя на заданиях. Для быстрого повторения есть карточки.
       </p>
       <p className="subtle">
-        Сейчас идёт закрытая бета. Доступ к курсам выдаётся отдельно. Условия
-        подписки появятся позже.
+        Сейчас идёт закрытая бета. Доступ к материалам выдаётся отдельно.
       </p>
       <div className="start-actions">
         <button className="btn" onClick={() => done('auth')}>
           Войти
         </button>
         <button className="btn primary" onClick={() => done('register')}>
-          Начать подготовку <ArrowRight size={16} />
+          Создать аккаунт <ArrowRight size={16} />
         </button>
       </div>
     </Sheet>
@@ -191,12 +168,7 @@ function initial(s: State): Intake {
     last: null,
     minimum: 75,
     favorite: '',
-    ratings: [3, 3, 3, 3, 3],
-    formats: [],
-    challenges: '',
-    minutes: 45,
-    days: [0, 1, 2, 3, 4],
-    time: 'any',
+
     ...old,
     track: u.track || old?.track || 'infomat',
     year:
@@ -207,30 +179,22 @@ function initial(s: State): Intake {
     target: plan?.target ?? old?.target ?? 110,
   }
 }
-export function splitMinutes(a: Intake) {
-  const weights = a.ratings.map((x) => 6 - x),
-    sum = weights.reduce((p, x) => p + x, 0)
-  let used = 0
-  return weights.map((x) => {
-    const prev = used
-    used += x
-    return (
-      Math.round((a.minutes * used) / sum) -
-      Math.round((a.minutes * prev) / sum)
-    )
-  })
-}
+
 export function Journey({
   state,
   update,
+  settings,
 }: {
+  settings: boolean
   state: State
   update: PageProps['update']
 }) {
   const u = state.user!,
     data = u.planner
   const [mode, show] = useState<'survey' | 'diagnosis' | ''>(() =>
-    u.intake && !Object.keys(u.intake).length && !state.active ? 'survey' : '',
+    settings && u.intake && !Object.keys(u.intake).length && !state.active
+      ? 'survey'
+      : '',
   )
   const [step, go] = useState(0),
     [a, set] = useState(() => initial(state))
@@ -312,7 +276,6 @@ export function Journey({
       update(s)
       close()
       set(initial(s))
-      if (!skip && ready && !state.active) show('diagnosis')
     } catch (e) {
       fail(
         (e as Error).message === 'conflict'
@@ -380,22 +343,19 @@ export function Journey({
     }
   }
   const q = run?.questions[idx]
-  const field = (
-    label: string,
-    k: 'university' | 'major' | 'bio' | 'challenges',
-  ) => (
+  const field = (label: string, k: 'university' | 'major' | 'bio') => (
     <label>
       {label}
       <input
         value={a[k]}
-        maxLength={k === 'bio' || k === 'challenges' ? 240 : 120}
+        maxLength={k === 'bio' ? 240 : 120}
         onChange={(e) => patch({ [k]: e.target.value })}
       />
     </label>
   )
   const num = (
     label: string,
-    k: 'minimum' | 'target' | 'last' | 'year' | 'minutes',
+    k: 'minimum' | 'target' | 'last' | 'year',
     min: number,
     max: number,
   ) => (
@@ -415,7 +375,7 @@ export function Journey({
   )
   const pick = (
     label: string,
-    k: 'grade' | 'language' | 'favorite' | 'funding' | 'time',
+    k: 'grade' | 'language' | 'favorite' | 'funding',
     options: Record<string, string>,
   ) => (
     <label>
@@ -430,72 +390,56 @@ export function Journey({
     </label>
   )
   const alert = error && <p role="alert">{error}</p>
-  const minutes = splitMinutes(a)
-  const current = subjects.indexOf(u.course?.subject || '')
-  const adjusted =
-    current >= 0 && result
-      ? splitMinutes({
-          ...a,
-          ratings: a.ratings.map((rating, i) =>
-            i === current
-              ? Math.round(
-                  (rating +
-                    1 +
-                    (4 * result.rows.reduce((n, r) => n + r.correct, 0)) /
-                      (2 * result.rows.length)) /
-                    2,
-                )
-              : rating,
-          ),
-        })
-      : minutes
+
   const score = result?.rows.reduce((x, r) => x + r.correct, 0) ?? 0,
     total = (result?.rows.length || 0) * 2
   return (
     <>
-      <section className="panel start-strip">
-        <Compass size={23} />
-        <div>
-          <b>
-            {result
-              ? selectedTitle(state) + ' · ' + score + ' из ' + total
-              : 'С чего начать?'}
-          </b>
-          <small>
-            {u.placement?.pending
-              ? 'Диагностика приостановлена'
-              : result
-                ? 'Входная диагностика · ' +
-                  new Date(result.at).toLocaleDateString('ru')
-                : ready
-                  ? 'Короткая проверка по текущему предмету'
-                  : 'Диагностика откроется с заданиями курса'}
-          </small>
-        </div>
-        <button
-          className="btn"
-          onClick={() => {
-            set(initial(state))
-            go(0)
-            show('survey')
-          }}
-        >
-          Анкета
-        </button>
-        {ready && (
+      {(settings || ready) && (
+        <section className="panel start-strip">
+          <Compass size={23} />
+          <div>
+            <b>
+              {result
+                ? selectedTitle(state) + ' · ' + score + ' из ' + total
+                : 'Мои предметы и цели'}
+            </b>
+            <small>
+              {u.placement?.pending
+                ? 'Диагностика приостановлена'
+                : result
+                  ? 'Самопроверка · ' +
+                    new Date(result.at).toLocaleDateString('ru')
+                  : ready
+                    ? 'Короткая проверка по текущему предмету'
+                    : 'Анкета по желанию'}
+            </small>
+          </div>
           <button
-            className="btn primary"
-            disabled={!!state.active}
-            onClick={() => show('diagnosis')}
+            className="btn"
+            onClick={() => {
+              set(initial(state))
+              go(0)
+              show('survey')
+            }}
           >
-            {u.placement?.pending
-              ? 'Продолжить'
-              : result
-                ? 'Разбор'
-                : 'Диагностика'}
+            Анкета
           </button>
-        )}
-      </section>
+          {ready && (
+            <button
+              className="btn primary"
+              disabled={!!state.active}
+              onClick={() => show('diagnosis')}
+            >
+              {u.placement?.pending
+                ? 'Продолжить'
+                : result
+                  ? 'Разбор'
+                  : 'Проверить себя'}
+            </button>
+          )}
+        </section>
+      )}
       {mode === 'survey' && (
         <Sheet
           title={titles[step]}
@@ -506,8 +450,10 @@ export function Journey({
             }
           }}
         >
-          <progress max={7} value={step + 1} />
-          <small>Шаг {step + 1} из 7 · Ответы видны только тебе</small>
+          <progress max={titles.length} value={step + 1} />
+          <small>
+            Шаг {step + 1} из {titles.length} · Ответы видны только тебе
+          </small>
           <form
             key={step}
             className="fields"
@@ -515,9 +461,7 @@ export function Journey({
               e.preventDefault()
               if (step === 2 && a.minimum > a.target)
                 return fail('Желаемый балл должен быть не ниже минимума.')
-              if (step === 5 && !a.days.length)
-                return fail('Выбери хотя бы один день.')
-              if (step === 6) void save()
+              if (step === 2) void save()
               else {
                 fail('')
                 go(step + 1)
@@ -561,7 +505,6 @@ export function Journey({
                         patch({
                           track: k,
                           favorite: '',
-                          ratings: [3, 3, 3, 3, 3],
                         })
                       }
                     >
@@ -574,6 +517,10 @@ export function Journey({
                     : 'Выбор сохраняется как пожелание. Доступ выдаёт владелец.'}{' '}
                   Обязательные предметы добавлены автоматически.
                 </small>
+                {pick('Любимый предмет', 'favorite', {
+                  '': 'Пока не знаю',
+                  ...Object.fromEntries(subjects.map((c) => [c, labels[c]])),
+                })}
               </>
             )}
             {step === 2 && (
@@ -608,110 +555,7 @@ export function Journey({
                 )}
               </>
             )}
-            {step === 3 && (
-              <>
-                {pick('Любимый предмет', 'favorite', {
-                  '': 'Пока не знаю',
-                  ...Object.fromEntries(subjects.map((c) => [c, labels[c]])),
-                })}
-                <small>1 — сложно · 3 — средне · 5 — легко</small>
-                {subjects.map((c, i) => (
-                  <label key={c}>
-                    {labels[c]} · {a.ratings[i]}
-                    <input
-                      type="range"
-                      min={1}
-                      max={5}
-                      value={a.ratings[i]}
-                      onChange={(e) =>
-                        patch({
-                          ratings: a.ratings.map((v, j) =>
-                            i === j ? Number(e.target.value) : v,
-                          ),
-                        })
-                      }
-                    />
-                  </label>
-                ))}
-              </>
-            )}
-            {step === 4 && (
-              <>
-                <div className="start-cols">
-                  {Object.entries(formats).map(([k, x]) => (
-                    <button
-                      type="button"
-                      className="btn"
-                      key={k}
-                      aria-pressed={a.formats.includes(k)}
-                      onClick={() =>
-                        patch({
-                          formats: a.formats.includes(k)
-                            ? a.formats.filter((v) => v !== k)
-                            : [...a.formats, k],
-                        })
-                      }
-                    >
-                      {x}
-                    </button>
-                  ))}
-                </div>
-                {field('Что даётся труднее всего?', 'challenges')}
-              </>
-            )}
-            {step === 5 && (
-              <>
-                {num('Минут в учебный день', 'minutes', 5, 480)}
-                <div className="start-days">
-                  {days.map((d, i) => (
-                    <button
-                      type="button"
-                      key={d}
-                      aria-pressed={a.days.includes(i)}
-                      onClick={() =>
-                        patch({
-                          days: a.days.includes(i)
-                            ? a.days.filter((x) => x !== i)
-                            : [...a.days, i],
-                        })
-                      }
-                    >
-                      {d}
-                    </button>
-                  ))}
-                </div>
-                {pick('Когда заниматься', 'time', {
-                  any: 'Без разницы',
-                  morning: 'Утром',
-                  day: 'Днём',
-                  evening: 'Вечером',
-                })}
-              </>
-            )}
-            {step === 6 && (
-              <>
-                <div className="start-hero">
-                  <div>
-                    <b>{a.target} из 140</b>
-                    <p>
-                      {a.minutes * a.days.length} мин в неделю · минимум{' '}
-                      {a.minimum} баллов
-                    </p>
-                  </div>
-                  <Sparkles />
-                </div>
-                {subjects.map((c, i) => (
-                  <div key={c}>
-                    {labels[c]} · {minutes[i]} мин
-                    <progress value={minutes[i]} max={Math.max(...minutes)} />
-                  </div>
-                ))}
-                <small>
-                  На один учебный день. Сложным предметам выделено больше
-                  времени по твоей самооценке. Включены и занятия вне платформы.
-                </small>
-              </>
-            )}
+
             {alert}
             <div className="start-actions">
               {step > 0 ? (
@@ -737,7 +581,7 @@ export function Journey({
                 </button>
               )}
               <button className="btn primary" disabled={busy}>
-                {step === 6 ? 'Сохранить' : 'Далее'}
+                {step === 2 ? 'Сохранить' : 'Далее'}
               </button>
             </div>
           </form>
@@ -745,7 +589,7 @@ export function Journey({
       )}
       {mode === 'diagnosis' && (
         <Sheet
-          title="Входная диагностика"
+          title="Самопроверка"
           close={() => {
             if (!busy) close()
           }}
@@ -828,7 +672,7 @@ export function Journey({
                   <p>
                     {score === total
                       ? 'Все ответы верны. Закрепи результат в практике.'
-                      : 'Сначала повтори темы с ошибками'}
+                      : 'Темы и результаты'}
                   </p>
                   {result.rows.map((r) => (
                     <Link
@@ -842,13 +686,7 @@ export function Journey({
                       </b>
                     </Link>
                   ))}
-                  {current >= 0 && u.intake && 'track' in u.intake && (
-                    <p>
-                      С учётом самооценки и этой проверки попробуй выделить на
-                      предмет {adjusted[current]} мин из {a.minutes} в учебный
-                      день.
-                    </p>
-                  )}
+
                   {review.map((r, i) => (
                     <details key={i}>
                       <summary>Ошибка {i + 1}</summary>

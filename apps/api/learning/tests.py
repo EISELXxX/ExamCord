@@ -223,8 +223,7 @@ class EndpointTests(TestCase):
     def test_private_intake(self):
         data = dict(track='infomat', grade='11', language='ru', year=2027, date=None,
                     bio='private', university='', major='', funding='grant', last=None,
-                    minimum=100, target=120, favorite='informatics', ratings=[3]*5,
-                    formats=['read'], challenges='', minutes=60, days=[1], time='any')
+                    minimum=100, target=120, favorite='informatics')
         self.post('survey', 401, **data)
         self.post('auth/register', name='Test', email='x@example.test', password='X4!trial_password')
         self.post('survey', 400, **(data | dict(target=80)))

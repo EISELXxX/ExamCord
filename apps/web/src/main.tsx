@@ -574,7 +574,7 @@ function App() {
             </div>
           ) : (
             <section key={accountScope(state) + state.user?.session + pathname} className="page-enter">
-              {state.user && connection && (pathname==='/' || pathname==='/profile') && <Journey state={state} update={update}/>}
+              {state.user && connection && (pathname==='/profile'||pathname==='/stats') && <Journey settings={pathname==='/profile'} state={state} update={update}/>}
               <Routes>
                 {state.user && <Route path="/achievements" element={<Achievements state={state}/>}/>}
                 {state.user?.planner && <Route path="/plan" element={<Planner {...shared}/>}/>}
@@ -659,7 +659,7 @@ function App() {
         {menu.slice(0, 5).map(navItem)}
       </nav>
       {!loading && !state.user && !modal && intro && <Welcome done={mode=>{storeLocal('entcord:intro',true);setIntro(false);if(mode)open(mode)}}/>}
-      {(modal === 'auth'||modal==='register') && <AuthDialog registerFirst={modal==='register'} update={s=>{update(s);if(s.user?.intake&&!Object.keys(s.user.intake).length)navigate('/')}} toast={toast} close={close} />}
+      {(modal === 'auth'||modal==='register') && <AuthDialog registerFirst={modal==='register'} update={s=>{update(s);if(modal==='register')navigate('/profile')}} toast={toast} close={close} />}
       {modal === 'goal' && (
         <GoalDialog
           subject={selectedTitle(state) || (track ? t.tracks[track].subject : '')}

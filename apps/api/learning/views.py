@@ -113,6 +113,7 @@ def state_for(request):
     if user:
         prefs = getattr(user, 'studysettings', None)
         intake = prefs.intake if prefs else {}
+        intake = {k: v for k, v in intake.items() if k not in ('ratings','challenges','minutes','days','time','formats')}
         profile['intake'] = intake if not scope.track or intake.get('track') == scope.track else {}
         if scope.grant:
             entry = prefs.placements.get(scope.subject, {}) if prefs else {}

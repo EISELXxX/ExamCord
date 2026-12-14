@@ -1,14 +1,14 @@
 import { expect, it } from 'vitest'
-import { splitMinutes, type Intake } from './Journey'
+import { Welcome } from './Journey'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { steps } from './coach'
 import { blank, type State } from './api'
 
-it('keeps the daily budget and gives more time to difficult subjects', () => {
-  for (const minutes of [5, 15, 47, 120, 480]) {
-    const values = splitMinutes({ ratings: [1, 5, 3, 4, 2], minutes } as Intake)
-    expect(values.reduce((a, b) => a + b, 0)).toBe(minutes)
-    expect(values[0]).toBeGreaterThan(values[1])
-  }
+it('introduces the library for independent practice', () => {
+  const html = renderToStaticMarkup(createElement(Welcome, { done: () => {} }))
+  expect(html).toContain('Конспекты, учебники и тесты')
+  expect(html).not.toContain('курсам')
 })
 it('suggests an accessible diagnostic gap only once', () => {
   const s = {

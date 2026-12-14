@@ -330,7 +330,7 @@ export function Home(p: ScreenProps) {
         </section>
       )}
       <PlanLink state={state}/>
-      <Coach state={state} compact/>
+
       <Resume state={state} />
       {(!space || amount > 0) && (
         <section>

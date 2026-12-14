@@ -24,12 +24,6 @@ class Survey(s.Serializer):
     target = s.IntegerField(min_value=21, max_value=140)
     date = s.DateField(allow_null=True)
     favorite = s.CharField(allow_blank=True)
-    ratings = s.ListField(child=s.IntegerField(min_value=1, max_value=5), min_length=5, max_length=5)
-    formats = s.ListField(child=s.ChoiceField(choices=['read','visual','practice','cards','test','timer']), max_length=6)
-    challenges = s.CharField(max_length=240, allow_blank=True)
-    minutes = s.IntegerField(min_value=5, max_value=480)
-    days = s.ListField(child=s.IntegerField(min_value=0, max_value=6), min_length=1, max_length=7)
-    time = s.ChoiceField(choices=['morning','day','evening','any'])
 
 
 @post(course=False)

@@ -47,7 +47,6 @@
 .start-actions,
 .start-strip,
 .start-row,
-.start-days,
 .start-option {
   display: flex;
   align-items: center;
@@ -104,10 +103,7 @@
   justify-content: space-between;
   font-size: 14px;
 }
-.start-days {
-  gap: 4px;
-}
-.start-days button,
+
 .start-option {
   background: var(--surface);
   color: var(--text);

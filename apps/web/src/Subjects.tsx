@@ -15,7 +15,7 @@ import {
 import { Link } from 'react-router-dom'
 import { maxScore, selectedSpace, type State, type SubjectChoice } from './api'
 import { t } from './ru'
-import { remaining, type Goal } from './logic'
+import { type Goal } from './logic'
 import './subjects.css'
 
 const symbols: Record<string, typeof BookOpen> = {
@@ -61,7 +61,7 @@ export function SpaceHome({
 }) {
   const space = selectedSpace(state)!
   const total = state.topics.length
-  const next = remaining(state)
+
   const max = maxScore(state)
   const ready = total > 0
   const current = state.read.length
@@ -77,16 +77,14 @@ export function SpaceHome({
           <h1>{space.title}</h1>
           <p>
             {ready
-              ? next
-                ? t.nextLesson(next.title)
-                : t.suggestComplete
+              ? 'Выбери любую тему, открой конспект или сразу перейди к заданиям.'
               : space.status === 'closed'
                 ? t.closed
                 : t.comingCourse}
           </p>
           {ready ? (
-            <Link className="btn primary" to={next ? '/lesson/' + next.id : '/learn'}>
-              {next ? (current ? t.continue : t.startStudy) : t.lessons}
+            <Link className="btn primary" to="/learn">
+              Все темы и задания
               <ChevronRight size={17} />
             </Link>
           ) : (
@@ -113,8 +111,12 @@ export function SpaceHome({
         </Link>
         <div>
           <small>{t.completed}</small>
-          <strong>{ready ? current + ' / ' + total : spaceStatus(space)}</strong>
-          {ready && <progress value={current} max={total} aria-label={t.completed} />}
+          <strong>
+            {ready ? current + ' / ' + total : spaceStatus(space)}
+          </strong>
+          {ready && (
+            <progress value={current} max={total} aria-label={t.completed} />
+          )}
         </div>
         <div>
           <small>{t.latestResult}</small>
