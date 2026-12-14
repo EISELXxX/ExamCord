@@ -31,7 +31,7 @@ UNITS = {
     "13": ("06", "web-design", "Веб-проектирование"),
 }
 
-# Internal Orbit skills, not official assessment codes.
+# Internal ENTcord skills, not official assessment codes.
 PILOT_SKILLS = {
     "04": {
         "place-value": "Определить вес разряда",

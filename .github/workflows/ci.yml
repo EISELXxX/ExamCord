@@ -1,4 +1,4 @@
-name: Orbit CI
+name: ENTcord CI
 
 on:
   push:

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src file:; connect-src 'none'">
-<title>Orbit · Сверка OCR</title>
+<title>ENTcord · Сверка OCR</title>
 <style>
 *{box-sizing:border-box}body{font:15px/1.5 system-ui;background:#f6f6fc;color:#192340;margin:2vw}
 header,nav,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -15,7 +15,7 @@ textarea{font:15px/1.5 Consolas,monospace;resize:vertical;width:100%;height:44vh
 input{width:80px}select{max-width:100%}#info{color:#66508d}pre{white-space:pre-wrap}
 @media(max-width:850px){main{grid-template-columns:1fr}figure{height:42vh}}
 </style>
-<header><strong>Orbit · Сверка OCR</strong><output id="progress"></output><button id="save" class="primary">Скачать truth.json</button></header>
+<header><strong>ENTcord · Сверка OCR</strong><output id="progress"></output><button id="save" class="primary">Скачать truth.json</button></header>
 <p>Выбери группу. Нажми «Начать» и исправь весь текст по фото, сохраняя строки. Щелчок по фото увеличит его. Укажи число проверенных критичных знаков или ячеек и сколько из них OCR исказил. Подтверди только после сверки. При смене окна таймер остановится.</p>
 <nav><select id="pick" aria-label="Страница"></select><span id="info"></span><button id="timer">Начать</button><b id="time"></b></nav>
 <main><figure><img id="photo" alt="Снимок страницы"></figure>

@@ -27,7 +27,6 @@ import {
   Layers,
   Menu,
   Moon,
-  Orbit,
   Settings,
   Sun,
   Timer,
@@ -436,7 +435,7 @@ function App() {
       <aside ref={sidebar} className={'sidebar' + (side ? ' expanded' : '')}>
         <div className="brandline">
           <Link to="/" className="brand">
-            <Orbit strokeWidth={2.25} />
+            <img src="/entcord.svg" alt="" />
             {t.brand}
           </Link>
           <button className="icon-btn close-side bare" aria-label={t.close} onClick={() => showSide(false)}>
@@ -502,8 +501,8 @@ function App() {
               <Menu />
             </button>
             {learnHeader ? (
-              <Link className="brand small-brand" to="/">
-                <Orbit />
+              <Link className={state.user ? "brand small-brand compact-brand" : "brand small-brand"} aria-label={t.brand} to="/">
+                <img src="/entcord.svg" alt="" />
                 {t.brand}
               </Link>
             ) : (
@@ -568,7 +567,7 @@ function App() {
           )}
           {loading ? (
             <div className="loader" role="status" aria-label={t.loading}>
-              <Orbit />
+              <img src="/entcord.svg" alt="" />
             </div>
           ) : (
             <section key={accountScope(state) + state.user?.session + pathname} className="page-enter">

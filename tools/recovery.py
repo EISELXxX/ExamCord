@@ -1,4 +1,4 @@
-"""Local Orbit backup and rehearsal. Called by tools/local.mjs on Windows.
+"""Local ENTcord backup and rehearsal. Called by tools/local.mjs on Windows.
 
 Only pg_dump and the read-only snapshot see the source connection. Every write,
 including the Django test database, targets a fresh loopback-only PG cluster.
@@ -43,7 +43,7 @@ def manage(env, *args):
 
 def ensure_local(parent, child):
     if child.parent != parent or child.resolve() != child or child.is_junction() or child.is_symlink():
-        raise RuntimeError("Ожидалась обычная папка или файл внутри закрытого каталога Orbit.")
+        raise RuntimeError("Ожидалась обычная папка или файл внутри закрытого каталога ENTcord.")
 
 
 @contextmanager
@@ -127,7 +127,7 @@ def client(program):
         sys.exit("Не найдены утилиты PostgreSQL 17. См. docs/C0.md.")
     version = run(path, "--version", stdout=subprocess.PIPE).stdout
     if b"(PostgreSQL) 17." not in version:
-        sys.exit("Для Orbit нужны утилиты PostgreSQL 17.")
+        sys.exit("Для ENTcord нужны утилиты PostgreSQL 17.")
     return path
 
 
@@ -151,7 +151,7 @@ def fingerprint(db):
                 count += 1
         tables[name] = [count, digest.hexdigest()]
     if not {"auth_user", "learning_betaaccess", "learning_attempt", "django_migrations"} <= tables.keys():
-        raise RuntimeError("Не найдены обязательные таблицы Orbit.")
+        raise RuntimeError("Не найдены обязательные таблицы ENTcord.")
     seq = {}
     for (name,) in db.execute("SELECT sequencename FROM pg_sequences WHERE schemaname='public'"):
         seq[name] = list(db.execute(sql.SQL("SELECT last_value, is_called FROM public.{}")
@@ -195,7 +195,7 @@ def create_backup():
 
 def verify(name):
     if not re.fullmatch(r"orbit-[0-9]{8}T[0-9]{12}Z\.dump\.dpapi", name):
-        sys.exit("Укажите имя копии Orbit без пути.")
+        sys.exit("Укажите имя копии ENTcord без пути.")
     ensure_local(RUNTIME, BACKUPS)
     file = BACKUPS / name
     metadata = BACKUPS / (name + ".manifest")

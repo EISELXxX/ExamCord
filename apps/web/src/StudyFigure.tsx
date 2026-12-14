@@ -16,7 +16,7 @@ function label(value: unknown, max: number) {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max
 }
 
-// Lesson authors supply only text and indexes. Coordinates, paths and styles belong to Orbit.
+// Lesson authors supply only text and indexes. Coordinates, paths and styles belong to ENTcord.
 export function parseDiagram(source: string): Diagram | null {
   if (source.length > 6000) return null
   try {

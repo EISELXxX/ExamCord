@@ -1,4 +1,4 @@
-"""Local-only Orbit ZIP workflow. Never publishes or grants roles."""
+"""Local-only ENTcord ZIP workflow. Never publishes or grants roles."""
 import json
 import zipfile
 from pathlib import Path
@@ -84,7 +84,7 @@ class Command(BaseCommand):
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_try_advisory_lock(71633003)")
             if not cursor.fetchone()[0]:
-                raise CommandError("Другая загрузка Orbit ещё выполняется.")
+                raise CommandError("Другая загрузка ENTcord ещё выполняется.")
         try:
             return self.execute_stage(stage, zip, manual, manifest, editor, truth, options.get("topic"))
         finally:

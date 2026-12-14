@@ -1,4 +1,4 @@
-/* Orbit — layout, typography and shared controls */
+/* ENTcord — layout, typography and shared controls */
 :root {
   color-scheme: light;
   --bg: #f7f8fc;
@@ -271,12 +271,10 @@ svg {
   letter-spacing: -0.056em;
   line-height: 1.25;
 }
-.brand svg {
+.brand img {
   width: 36px;
   height: 36px;
-  color: var(--accent);
-  stroke-width: 2.4;
-  transform: rotate(-15deg);
+  flex: none;
 }
 .small-brand {
   display: none;
@@ -451,11 +449,15 @@ main {
   display: grid;
   place-items: center;
 }
-.loader svg {
+.loader img {
   color: var(--accent);
   width: 44px;
   height: 44px;
-  animation: spin 1.5s linear infinite;
+  animation: entcord-breathe 1.25s ease-in-out infinite alternate;
+}
+@keyframes entcord-breathe {
+  from { opacity: .65; transform: translateY(3px) }
+  to { opacity: 1; transform: translateY(-3px) }
 }
 /* Home */
 .hero {
@@ -1406,7 +1408,7 @@ dialog::backdrop,
   .brand {
     font-size: 25px;
   }
-  .brand svg {
+  .brand img {
     width: 32px;
     height: 32px;
   }
@@ -1492,7 +1494,7 @@ dialog::backdrop,
     font-size: 20px;
     gap: 6px;
   }
-  .small-brand svg {
+  .small-brand img {
     width: 25px;
     height: 25px;
   }
@@ -1982,5 +1984,13 @@ dialog::backdrop,
   }
   .hero .btn {
     padding-inline: 10px;
+  }
+}
+
+/* Keep room for friends and subject selection on narrow signed-in screens. */
+@media (max-width: 420px) {
+  .small-brand.compact-brand {
+    font-size: 0;
+    gap: 0;
   }
 }

@@ -25,7 +25,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *, action, user_id, email, track, subject, days, apply, **options):
         if connection.vendor != "sqlite" and connection.settings_dict["HOST"] not in ("localhost", "127.0.0.1", "::1"):
-            raise CommandError("Допускается только локальная база Orbit.")
+            raise CommandError("Допускается только локальная база ENTcord.")
         if not user_id and (apply or not email or not email.strip()):
             raise CommandError("Укажите почту для поиска или --user-id для подтверждения.")
         users = User.objects.select_for_update()

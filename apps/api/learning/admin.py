@@ -9,8 +9,8 @@ from .models import (ContentDraft, ContentRevision, Flashcard, Publication, Publ
 from .publication import is_editor
 
 
-admin.site.site_header = "Orbit · Редактор"
-admin.site.site_title = "Редактор Orbit"
+admin.site.site_header = "ENTcord · Редактор"
+admin.site.site_title = "Редактор ENTcord"
 admin.site.index_title = "Материалы"
 
 

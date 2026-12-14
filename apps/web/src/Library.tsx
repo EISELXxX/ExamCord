@@ -210,7 +210,7 @@ function Reader({ book: b, back }: { book: Book; back: string }) {
         <aside className={open ? "expanded" : ""}>
           <h3>Содержание</h3>
           <SearchBox hint="Найти раздел" value={q} set={Q} />
-          <small>Приоритет для ЕНТ · оценка Orbit</small>
+          <small>Приоритет для ЕНТ · оценка ENTcord</small>
           <div className="lib-key">
             {[2, 1, 0].map((i) => (
               <span className={"rank" + i} key={i}>

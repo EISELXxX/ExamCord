@@ -1,4 +1,4 @@
-"""Explicit, local-only appointment of Orbit's content editor."""
+"""Explicit, local-only appointment of ENTcord's content editor."""
 from django.contrib.auth.models import Permission, User
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
@@ -16,7 +16,7 @@ EDITOR_PERMISSIONS = {
 
 
 class Command(BaseCommand):
-    help = "Проверить почтовый аккаунт Orbit и при явном подтверждении назначить редактора материалов."
+    help = "Проверить почтовый аккаунт ENTcord и при явном подтверждении назначить редактора материалов."
 
     def add_arguments(self, parser):
         parser.add_argument("--email", required=True, help="Почта существующего аккаунта владельца")
@@ -27,7 +27,7 @@ class Command(BaseCommand):
         if connection.vendor != "sqlite" and connection.settings_dict["HOST"] not in (
             "localhost", "127.0.0.1", "::1",
         ):
-            raise CommandError("Команда доступна только для локальной базы Orbit.")
+            raise CommandError("Команда доступна только для локальной базы ENTcord.")
         if apply and user_id is None:
             raise CommandError("Для назначения укажите --user-id из предварительной проверки.")
         email = email.strip().casefold()
@@ -44,7 +44,7 @@ class Command(BaseCommand):
         try:
             user = candidates.get()
         except User.DoesNotExist as exc:
-            raise CommandError("Аккаунт не найден. Сначала зарегистрируйтесь в Orbit по почте.") from exc
+            raise CommandError("Аккаунт не найден. Сначала зарегистрируйтесь в ENTcord по почте.") from exc
         except User.MultipleObjectsReturned as exc:
             raise CommandError("Для этой почты найдено несколько аккаунтов. Назначение отменено.") from exc
         if user_id is not None and user.pk != user_id:
@@ -52,7 +52,7 @@ class Command(BaseCommand):
         if BetaAccess.objects.filter(user=user).exists():
             raise CommandError("Бета-профиль не может стать редактором.")
         if not user.is_active or not user.has_usable_password() or user.username != email:
-            raise CommandError("Требуется активный аккаунт Orbit с входом по указанной почте и паролю.")
+            raise CommandError("Требуется активный аккаунт ENTcord с входом по указанной почте и паролю.")
         if user.is_superuser or user.groups.exists():
             raise CommandError("У аккаунта уже есть административные или групповые права.")
 

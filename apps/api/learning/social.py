@@ -168,7 +168,7 @@ def card(person, relation, known, now):
 @post(course=False)
 def social(request, data):
     me, _ = SocialProfile.objects.defer("avatar", "banner").get_or_create(
-        user=request.user, defaults={"handle": "orbit_" + secrets.token_hex(5)})
+        user=request.user, defaults={"handle": "entcord_" + secrets.token_hex(5)})
     action = data.get("action", "pulse")
     if action == "showcase":
         from .growth import rewards

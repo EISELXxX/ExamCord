@@ -1,4 +1,4 @@
-/* Orbit motion. The first interactive element is available from the first frame. */
+/* ENTcord motion. The first interactive element is available from the first frame. */
 :root {
   --settle: cubic-bezier(0.2, 0.78, 0.22, 1);
   --lift: cubic-bezier(0.2, 0.85, 0.28, 1.22);
@@ -333,7 +333,7 @@ summary {
 .nav-link svg,
 .quick img,
 .tile,
-.brand svg,
+.brand img,
 .lr-mini {
   transition:
     transform var(--move) var(--lift),
@@ -363,7 +363,7 @@ summary {
     transform: translateY(-1px);
   }
   :root:not([data-motion='off']) .brand:hover svg {
-    rotate: 52deg;
+    rotate: -8deg;
   }
   :root:not([data-motion='off']) :is(.nav-link, .week-grid > div):hover :is(svg, b) {
     scale: 1.09;

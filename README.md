@@ -1,16 +1,16 @@
-![Orbit — подготовка к ЕНТ по информатике в Казахстане](docs/assets/orbit-cover.webp)
+![ENTcord — подготовка к ЕНТ по информатике в Казахстане](docs/assets/entcord-cover.webp)
 
 <p align="center">
-  <a href="https://github.com/EISELXxX/orbit-ent/actions/workflows/ci.yml"><img alt="Проверки Orbit" src="https://github.com/EISELXxX/orbit-ent/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/EISELXxX/orbit-ent/actions/workflows/ci.yml"><img alt="Проверки ENTcord" src="https://github.com/EISELXxX/orbit-ent/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   &nbsp; <a href="docs/LOCAL.md"><b>Запуск на Windows</b></a>
   &nbsp; · &nbsp; <a href="docs/ROADMAP.md"><b>Этапы проекта</b></a>
   &nbsp; · &nbsp; <a href="CHANGELOG.md"><b>Изменения</b></a>
 </p>
 
-**Orbit** помогает готовиться к ЕНТ с телефона и компьютера. Ученик читает конспект, проверяет себя на задачах и возвращается к карточкам, когда подходит срок повторения. Первое направление — информатика.
+**ENTcord** помогает готовиться к ЕНТ с телефона и компьютера. Ученик читает конспект, проверяет себя на задачах и возвращается к карточкам, когда подходит срок повторения. Первое направление — информатика.
 
 > [!NOTE]
-> **Локальная версия · [D5–D6 · Достижения и рекомендации](docs/D5-D6.md).** Orbit разделяет данные пользователей и сохраняет оценки карточек до подтверждения сервера. [Импорт ZIP](docs/C3.md) работает локально. Для оценки точности OCR нужны эталонные тексты.
+> **Локальная версия · [D7 · ENTcord](docs/D7.md).** ENTcord разделяет данные пользователей и сохраняет оценки карточек до подтверждения сервера. [Импорт ZIP](docs/C3.md) работает локально. Для оценки точности OCR нужны эталонные тексты.
 
 ## Личный кабинет
 
@@ -34,7 +34,7 @@
 
 ## Быстрый старт
 
-На подготовленном компьютере открой [Открыть Orbit.cmd](Открыть%20Orbit.cmd). Для первого запуска из чистой копии нужны Windows x64, Node.js с npm и Python 3.12 с Python Launcher.
+На подготовленном компьютере открой [Открыть ENTcord.cmd](Открыть%20ENTcord.cmd). Для первого запуска из чистой копии нужны Windows x64, Node.js с npm и Python 3.12 с Python Launcher.
 
 ```powershell
 npm.cmd ci
@@ -44,7 +44,7 @@ npm.cmd run build
 npm.cmd start
 ```
 
-Открой [Orbit на этом компьютере](http://127.0.0.1:8024/). Регистрация по почте создаёт кабинет без курса. Владелец отдельно [открывает информатику](docs/C1.md#access) и [назначает редактора](docs/C0.md#editor). Для остановки служб выполни `npm.cmd stop`.
+Открой [ENTcord на этом компьютере](http://127.0.0.1:8024/). Регистрация по почте создаёт кабинет без курса. Владелец отдельно [открывает информатику](docs/C1.md#access) и [назначает редактора](docs/C0.md#editor). Для остановки служб выполни `npm.cmd stop`.
 
 ## Карта проекта
 

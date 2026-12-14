@@ -1,6 +1,7 @@
 {% extends "admin/base.html" %}
-{% block title %}{{ title }} · Orbit{% endblock %}
-{% block branding %}<a href="{% url 'admin:index' %}" id="site-name">Orbit · Редактор</a>{% endblock %}
+{% block title %}{{ title }} · ENTcord{% endblock %}
+{% block extrahead %}{{ block.super }}<link rel="icon" href="/entcord.svg">{% endblock %}
+{% block branding %}<a href="{% url 'admin:index' %}" id="site-name"><img src="/entcord.svg" alt="" width="32" height="32" style="vertical-align:middle;margin-right:8px">ENTcord · Редактор</a>{% endblock %}
 {% block extrastyle %}{{ block.super }}
 <style>
 :root,html[data-theme=light],html[data-theme=dark]{
