@@ -19,13 +19,13 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from fsrs import Card, Rating
-from . import daily, growth
+from . import daily, growth, history as thematic
 from .forms import definitions, proficiency
-from .models import StudySettings
+from .models import StudySettings, StudyImage
 from rest_framework import serializers
 
 from . import assessment as exam
-from .access import COURSE, CourseAccess, subjects_for
+from .access import COURSE, HISTORY, CourseAccess, subjects_for
 from .corrections import finalize
 from .lesson import student_lesson
 from .models import Attempt, BetaAccess, Flashcard, Review, Schedule, TopicState
@@ -135,6 +135,11 @@ def state_for(request):
     history = list(scope.attempts().filter(finished_at__isnull=False).prefetch_related("corrections__item__revision"))
     topics = list(scope.topics().order_by("position", "pk").prefetch_related(
         Prefetch("cards", queryset=Flashcard.objects.filter(published=True).order_by("pk"))))
+    credits = {}
+    if scope.subject == HISTORY:
+        for pk, digest, data in StudyImage.objects.filter(topic__in=topics).values_list(
+                'topic_id', 'digest', 'attribution').order_by('pk'):
+            credits.setdefault(pk, []).append(dict(data, image=f'/api/v1/media/{pk}/{digest}/'))
     forms = definitions(topics, summary=True)
     results = [exam.result(a) for a in history]
     sizes = {t.pk: {"quiz": [], "test": []} for t in topics}
@@ -149,6 +154,7 @@ def state_for(request):
     topics = [{
         "id": t.pk, "code": t.code, "subject": t.subject_id, "section": t.section,
         "title": t.title, "description": t.description,
+        **({"imageCredits": credits[t.pk]} if t.pk in credits else {}),
         **student_lesson(t.body), "quizCount": sum(sizes[t.pk]["quiz"]),
         "testCount": sum(sizes[t.pk]["test"]), "forms": sizes[t.pk],
         "cards": [{"id": c.pk, "revision": c.version, "front": c.front, "back": c.back} for c in t.cards.all()],
@@ -164,7 +170,8 @@ def state_for(request):
         **daily.daily(user, scope, topics, timezone.now()),
         "read": [s.topic_id for s in tracked if s.read],
         "saved": [s.topic_id for s in tracked if s.saved],
-        "examReady": full_exam and exam.ready(scope, exam.exam_pool(scope)),
+        "examReady": (thematic.ready(scope) if scope.subject == HISTORY
+                      else full_exam and exam.ready(scope, exam.exam_pool(scope))),
     }
 
 
@@ -410,7 +417,13 @@ def start(request, data):
     if user.attempt_set.filter(subject_id=request.course.subject, finished_at=None).exists():
         raise Problem("conflict", 409)
     deadline = None
-    if mode == "exam":
+    if mode == "exam" and request.course.subject == HISTORY:
+        questions = thematic.questions(request.course)
+        if not questions:
+            raise Problem("empty", 409)
+        title = "История Казахстана · Древний период"
+        deadline = timezone.now() + timedelta(minutes=40)
+    elif mode == "exam":
         if not settings.FULL_EXAM_ENABLED or request.course.subject != COURSE:
             raise Problem("empty", 409)
         questions, error = exam.exam_questions(request.course, timezone.now())
@@ -496,3 +509,21 @@ def save_plan(request, data):
     StudySettings.objects.update_or_create(user=request.user, defaults={"plan": saved})
     request.user.refresh_from_db()
     return state_for(request)
+
+
+
+@never_cache
+@require_GET
+def study_image(request, topic, digest):
+    from django.http import Http404, HttpResponse
+    scope = CourseAccess.for_user(request.user)
+    if not scope.grant or topic >= 2**63:
+        raise Http404
+    image = StudyImage.objects.filter(topic_id=topic, digest=digest, topic__in=scope.topics()).first()
+    if not image or image.mime not in ("image/webp", "image/svg+xml"):
+        raise Http404
+    return HttpResponse(bytes(image.content), content_type=image.mime, headers={
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin",
+    })

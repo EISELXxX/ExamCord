@@ -25,7 +25,7 @@ def planner(user, scope):
                 mode="exam", finished_at__gte=timezone.now()-timedelta(days=90)
             ).prefetch_related("corrections__item__revision").order_by("-finished_at", "-pk")
             for attempt in history[:20]:
-                if not all(q.get("fresh") and not q.get("assisted") for q in attempt.questions):
+                if not all(q.get("fresh") and not q.get("assisted") and not q.get("thematic") for q in attempt.questions):
                     continue
                 report = result(attempt)
                 if report["maxScore"] == maximum:

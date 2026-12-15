@@ -40,7 +40,7 @@ def rewards(user):
             if a.mode == "test":
                 tests.add((a.subject_id, a.topic_id, a.form))
                 perfect |= count >= 10 and report["score"] == report["maxScore"]
-            if a.mode == "exam" and all(q.get("fresh") for q in a.questions):
+            if a.mode == "exam" and all(q.get("fresh") and not q.get("thematic") for q in a.questions):
                 maximum |= report["score"] == report["maxScore"] == 50
     run = best = 0
     for day in sorted(days):

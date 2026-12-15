@@ -4,6 +4,11 @@ const count = (value: number, forms: [string, string, string]) => {
 }
 
 export const ru = {
+  enlargeImage: 'Увеличить изображение',
+  closeImage: 'Закрыть изображение',
+  actualSize: 'В исходном размере',
+  fitImage: 'Уместить на экране',
+  sourceImages: 'Источники иллюстраций',
   radixBinary: (pairs: number, leftover: number) =>
     'Полных пар — ' + pairs + '. Запиши это количество в двоичной системе (' + pairs.toString(2) + '₂) и припиши справа остаток ' + leftover + '.',
   radixHex: (remainder: number) =>

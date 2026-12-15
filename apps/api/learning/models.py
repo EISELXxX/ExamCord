@@ -110,7 +110,7 @@ class Founder(models.Model):
         owner = cls.objects.create(beta=beta, selected_id="informatics")
         SubjectAccess.objects.bulk_create([
             SubjectAccess(user=beta.user, subject_id=key, source="beta")
-            for key in Subject.objects.exclude(pk=owner.selected_id).values_list("pk", flat=True)
+            for key in Subject.objects.exclude(pk__in=beta.user.subject_access.values("subject_id")).values_list("pk", flat=True)
         ])
         return owner, code
 
@@ -752,3 +752,22 @@ class SocialBlock(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("owner", "target"), name="one_block")]
+
+
+
+class StudyImage(models.Model):
+    """Immutable per-topic media stored with the database backup."""
+    topic = models.ForeignKey(Topic, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64)
+    mime = models.CharField(max_length=32)
+    content = models.BinaryField()
+    attribution = models.JSONField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("topic", "digest"), name="topic_image_hash")]
+
+
+class ThematicBank(models.Model):
+    curriculum = models.OneToOneField(CurriculumVersion, on_delete=models.PROTECT)
+    variants = models.JSONField()
+    archive_digest = models.CharField(max_length=64)

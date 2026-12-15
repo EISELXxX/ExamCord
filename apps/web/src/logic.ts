@@ -25,6 +25,8 @@ export function remaining(state: State) {
   return state.topics.find((t) => !state.read.includes(t.id)) ?? null
 }
 export function lessonChapters(topic: Topic) {
+  if (topic.subject === 'kazakhstan-history')
+    return Array.from(topic.body.matchAll(/^## (.+)$/gm), match => match[1].trim())
   // The API attaches the actual section heading to each exercise and reading.
   // Searching the raw Markdown would also match diagram coordinates and code.
   const rows = [...(topic.exercises ?? []), ...(topic.books ?? [])]

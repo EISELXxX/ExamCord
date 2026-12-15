@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from .access import HISTORY
 from .models import Question
 
 PILOT = ("number-systems", "logic")
@@ -81,7 +82,13 @@ def definitions(topics, *, summary=False):
         reserved = {q.pk for q in mini}
     for (pk, mode), items in pool.items():
         practice = [q for q in items if q.pk not in reserved]
-        for i, batch in enumerate(distribute(practice, 5 if mode == "quiz" else 10), 1):
+        if topics[pk].subject_id == HISTORY:
+            # History V2 is published in authored form order.
+            size = 5 if mode == "quiz" else 20
+            batches = [practice[j:j + size] for j in range(0, len(practice), size)]
+        else:
+            batches = distribute(practice, 5 if mode == "quiz" else 10)
+        for i, batch in enumerate(batches, 1):
             forms[pk, mode, i] = AssessmentDefinition("practice", mode, i, tuple(batch))
     return forms
 

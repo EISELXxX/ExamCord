@@ -1,11 +1,37 @@
 import { describesCellAnchors, spreadsheetText } from "./spreadsheetText";
 import { BoardLab, RadixLab, LessonParagraph } from "./LessonLab";
-import { lazy, Suspense } from "react";
+import { createPortal } from "react-dom";
+import { lazy, Suspense, useRef, useState } from "react";
 import { diagramText, StudyFigure } from "./StudyFigure";
 import { ru as t } from "./learning.ru";
 import { ListTree, ChevronDown } from "lucide-react";
 
-type RichProps = { text: string; chapters?: string[]; start?: number };
+type RichProps = { text: string; chapters?: string[]; start?: number; solution?: boolean };
+
+function StudyImage({ src, alt }: {src: string; alt: string}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [large, setLarge] = useState(false);
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="study-thumbnail" aria-label={t.enlargeImage + " · " + alt}
+      onClick={() => { setLarge(false); setOpen(true); dialog.current?.showModal() }}>
+      <img src={src} alt={alt} loading="lazy" />
+      <span>{t.enlargeImage}</span>
+    </button>
+    {typeof document !== "undefined" && createPortal(
+      <dialog className="study-zoom" ref={dialog} aria-label={alt || t.enlargeImage}
+        onClose={() => setOpen(false)} onClick={e => { if(e.target===dialog.current) dialog.current.close() }}>
+        {open && <>
+          <div className="study-tools">
+            <button type="button" className="btn" onClick={() => setLarge(!large)}>{large ? t.fitImage : t.actualSize}</button>
+            <button type="button" className="btn primary" onClick={() => dialog.current?.close()}>{t.closeImage}</button>
+          </div>
+          <div className="study-scroll" data-large={large}><img src={src} alt={alt} /></div>
+        </>}
+      </dialog>, document.body
+    )}
+  </>
+}
 
 function Contents({
   chapters,
@@ -64,7 +90,7 @@ const Markdown = lazy(async () => {
     import("katex/dist/katex.min.css"),
   ]);
   return {
-    default: function Rich({ text, chapters, start }: RichProps) {
+    default: function Rich({ text, chapters, start, solution }: RichProps) {
       const subsections =
         start !== undefined && !chapters
           ? Array.from(text.matchAll(/^### (.+)$/gm), (match) => match[1])
@@ -83,7 +109,7 @@ const Markdown = lazy(async () => {
             ]}
             rehypePlugins={[[katex, { trust: false, throwOnError: false }]]}
             components={{
-              p: LessonParagraph,
+              p: solution ? "p" : LessonParagraph,
               pre: ({ node, children }) => {
                 const code = node?.children[0];
                 if (
@@ -123,7 +149,8 @@ const Markdown = lazy(async () => {
               ),
               img: ({ src, alt }) =>
                 typeof src === "string" && /^\/(?![/\\])/.test(src) ? (
-                  <img src={src} alt={alt || ""} loading="lazy" />
+                  src.startsWith("/api/v1/media/") ? <StudyImage src={src} alt={alt || ""} /> :
+                    <img src={src} alt={alt || ""} loading="lazy" />
                 ) : (
                   <span>{alt}</span>
                 ),
@@ -142,7 +169,7 @@ const Markdown = lazy(async () => {
   };
 });
 
-export function Rich({ text, chapters, start }: RichProps) {
+export function Rich({ text, chapters, start, solution }: RichProps) {
   if (!text) return null;
   const fallback = <span className="lr-plain">{diagramText(text)}</span>;
   return (
@@ -152,7 +179,7 @@ export function Rich({ text, chapters, start }: RichProps) {
     >
       {/[#*$_\x60~\[\]|\n]/.test(text) ? (
         <Suspense fallback={fallback}>
-          <Markdown text={text} chapters={chapters} start={start} />
+          <Markdown solution={solution} text={text} chapters={chapters} start={start} />
         </Suspense>
       ) : (
         fallback

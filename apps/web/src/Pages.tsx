@@ -591,14 +591,15 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
 export function Exam(p: PageProps) {
   const navigate = useNavigate(),
     { state } = p
-  if (state.user?.course && state.user.course.subject !== 'informatics')
+  const history = state.user?.course?.subject === 'kazakhstan-history'
+  if (state.user?.course && !history && state.user.course.subject !== 'informatics')
     return (
       <Empty icon={<FileQuestion />} title={selectedTitle(state) || t.exam} subtitle={t.subjectExamPending} />
     )
   const specs = [
-    [FileQuestion, 40, t.questions],
-    [Clock3, 80, t.minutes],
-    [Trophy, 50, t.points],
+    [FileQuestion, history ? 20 : 40, t.questions],
+    [Clock3, history ? 40 : 80, t.minutes],
+    [Trophy, history ? 20 : 50, t.points],
   ] as const
   return (
     <div className="page-flow">
@@ -618,8 +619,8 @@ export function Exam(p: PageProps) {
       <div className="panel exam-main">
         <div className="exam-head">
           <div>
-            <span className="eyebrow">{t.examLead}</span>
-            <h1>{t.subject}</h1>
+            <span className="eyebrow">{history ? t.historyLead : t.examLead}</span>
+            <h1>{history ? t.ancient : t.subject}</h1>
           </div>
           <OrbitArt src="/clock.webp" />
         </div>
@@ -633,6 +634,7 @@ export function Exam(p: PageProps) {
           ))}
         </div>
         <div className="exam-action">
+          {history && state.examReady && <div><strong>{t.historyScope}</strong><small>{t.historyHint}</small></div>}
           {!state.examReady && (
             <div>
               <strong>{t.examEmpty}</strong>
@@ -644,7 +646,7 @@ export function Exam(p: PageProps) {
             disabled={!state.examReady || !!state.active}
             onClick={() => (state.user ? navigate('/play/exam', { state: { startExam: true } }) : p.login())}
           >
-            {t.examStart}
+            {history ? t.historyStart : t.examStart}
             <ArrowRight size={17} />
           </button>
         </div>
@@ -653,17 +655,17 @@ export function Exam(p: PageProps) {
         <section className="panel">
           <h2>{t.examGuide}</h2>
           <ul>
-            {t.examRules.map((rule) => (
+            {(history ? t.historyRules : t.examRules).map((rule) => (
               <li key={rule}>{rule}</li>
             ))}
           </ul>
         </section>
         <section className="panel">
           <h2>{t.structure}</h2>
-          {[t.single, t.context, t.pairs, t.many].map((label, i) => (
+          {(history ? t.historyParts : [t.single, t.context, t.pairs, t.many]).map((label, i) => (
             <div className="pair" key={label}>
               {label}
-              <b>{i ? 5 : 25}</b>
+              <b>{i ? 5 : history ? 10 : 25}</b>
             </div>
           ))}
         </section>

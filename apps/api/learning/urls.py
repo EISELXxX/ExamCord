@@ -5,6 +5,7 @@ from . import views, books, social
 from . import placement
 
 urlpatterns = [
+    path("media/<int:topic>/<slug:digest>/", views.study_image),
     path("survey/", placement.survey),
     path("placement/", placement.placement),
     path("social/", social.social),

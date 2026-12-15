@@ -38,7 +38,7 @@ function Exercises({ rows }: { rows: NonNullable<Topic["exercises"]> }) {
               <span>{t.solution}</span>
               <span>{t.hideSolution}</span>
             </summary>
-            <Rich text={row.solution} />
+            <Rich text={row.solution} solution />
           </details>
         </section>
       ))}
@@ -46,7 +46,7 @@ function Exercises({ rows }: { rows: NonNullable<Topic["exercises"]> }) {
   );
 }
 
-function Books({ rows }: { rows: NonNullable<Topic["books"]> }) {
+function Books({ rows, external }: { rows: NonNullable<Topic["books"]>; external: boolean }) {
   return (
     <>
       <p className="lesson-hint">{t.pdfHelp}</p>
@@ -57,7 +57,7 @@ function Books({ rows }: { rows: NonNullable<Topic["books"]> }) {
           )}
           <a
             className="lesson-book"
-            href={book.href.replace(/^https:\/\/books\.okulyk\.com\/(\d+)\/\1\.pdf#page=(\d+)$/, "/books/$1?page=$2")}
+            href={external ? book.href : book.href.replace(/^https:\/\/books\.okulyk\.com\/(\d+)\/\1\.pdf#page=(\d+)$/, "/books/$1?page=$2")}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -205,7 +205,29 @@ export function LessonMaterials({
         </>
       )}
       {view === "exercises" && <Exercises key={chapter} rows={tasks} />}
-      {view === "books" && <Books key={chapter} rows={sources} />}
+      {view === "books" && <Books key={chapter} rows={sources} external={topic.subject !== "informatics"} />}
+      {view === "books" && !!topic.imageCredits?.length && (
+        <details className="study-sources">
+          <summary>{t.sourceImages}</summary>
+          {topic.imageCredits.map(credit => (
+            <div key={credit.image}>
+              <a href={credit.image} target="_blank" rel="noopener noreferrer">
+                <img src={credit.image} loading="lazy" alt={t.enlargeImage} />
+              </a>
+              <div>
+                {credit.source_url?.startsWith("https://") ? (
+                  <a href={credit.source_url} target="_blank" rel="noopener noreferrer">{credit.author}</a>
+                ) : credit.author}
+                <br />
+                {credit.license_url?.startsWith("https://") ? (
+                  <a href={credit.license_url} target="_blank" rel="noopener noreferrer">{credit.license}</a>
+                ) : credit.license}
+                {credit.changes && <small>{credit.changes}</small>}
+              </div>
+            </div>
+          ))}
+        </details>
+      )}
       {selected >= 0 && (
         <button
           type="button"

@@ -38,3 +38,6 @@ staticfiles/
 *.heic
 .DS_Store
 Thumbs.db
+
+# One-off local migration containing edits to a private study collection.
+apps/api/learning/management/commands/import_history.py

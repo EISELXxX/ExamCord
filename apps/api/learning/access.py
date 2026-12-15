@@ -23,9 +23,12 @@ def subjects_for(track):
 
 # Public pilot and current exam blueprint.
 COURSE = "informatics"
+HISTORY = "kazakhstan-history"
 
 
 def grant_beta_course(beta):
+    if Subject.objects.filter(pk=HISTORY, available=True, curricula__status="active").exists():
+        SubjectAccess.objects.get_or_create(user=beta.user, subject_id=HISTORY, defaults={"source": "beta"})
     if COURSE in TRACK_SUBJECTS[beta.track]:
         SubjectAccess.objects.create(user=beta.user, subject_id=COURSE, source="beta")
 
