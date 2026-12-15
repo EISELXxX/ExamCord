@@ -14,6 +14,8 @@
 
 A student gets a binary conversion wrong. In ENTcord they can open the relevant note, check a worked example, try a quiz and save the concept for spaced review. They can jump straight to any topic and use it alongside school or tutoring.
 
+**Classroom use.** A private educational institution uses ENTcord in its ЕНТ preparation classes.
+
 **Local beta · Russian interface.** The public repository includes a working PWA, its Django backend and a standalone computer science lesson. Personal accounts, textbooks and the private question bank stay outside Git.
 
 <p align="center">
