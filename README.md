@@ -1,70 +1,83 @@
-![ENTcord — подготовка к ЕНТ по информатике в Казахстане](docs/assets/entcord-cover.webp)
-
 <p align="center">
-  <a href="https://github.com/EISELXxX/orbit-ent/actions/workflows/ci.yml"><img alt="Проверки ENTcord" src="https://github.com/EISELXxX/orbit-ent/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  &nbsp; <a href="docs/LOCAL.md"><b>Запуск на Windows</b></a>
-  &nbsp; · &nbsp; <a href="docs/ROADMAP.md"><b>Этапы проекта</b></a>
-  &nbsp; · &nbsp; <a href="CHANGELOG.md"><b>Изменения</b></a>
+  <img src="apps/web/public/entcord-192.png" width="76" alt="">
 </p>
 
-**ENTcord** объединяет конспекты, учебники, карточки, задания и тесты для самостоятельной подготовки к ЕНТ. Выбирай предмет и открывай нужную тему в любом порядке, чтобы разобраться в ней или повторить материал после занятий. Первое направление — информатика.
+<h1 align="center">ENTcord</h1>
+<p align="center"><strong>Independent study for Kazakhstan’s Unified National Testing (ЕНТ)</strong></p>
+<p align="center">
+  <a href="https://github.com/EISELXxX/orbit-ent/actions/workflows/ci.yml"><img alt="ENTcord CI" src="https://github.com/EISELXxX/orbit-ent/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  &nbsp; <a href="LICENSE">MIT · source code</a>
+  &nbsp; · &nbsp; <a href="README.ru.md"><b>По-русски</b></a>
+  &nbsp; · &nbsp; <a href="#try-the-demo">Try the demo</a>
+  &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
-> [!NOTE]
-> **Локальная версия · [D8–D9 · Анкета и диагностика](docs/D8-D9.md).** ENTcord разделяет данные пользователей и сохраняет оценки карточек до подтверждения сервера. [Импорт ZIP](docs/C3.md) работает локально. Для оценки точности OCR нужны эталонные тексты.
+A student gets a binary conversion wrong. In ENTcord they can open the relevant note, check a worked example, try a quiz and save the concept for spaced review. They can jump straight to any topic and use it alongside school or tutoring.
 
-## Личный кабинет
+**Local beta · Russian interface.** The public repository includes a working PWA, its Django backend and a standalone computer science lesson. Personal accounts, textbooks and the private question bank stay outside Git.
 
-- [Предметные пространства](docs/D1.md) разделяют занятия и прогресс по курсам.
-- [План ЕНТ](docs/D2.md) распределяет цель между пятью предметами. Календарь отделяет предварительные сроки от дат прошлой кампании.
-- [Профиль и друзья](docs/D3-D4.md) поддерживают пиксельные баннеры, заявки по нику и настройки приватности.
-- [Достижения и рекомендации](docs/D5-D6.md) показывают прогресс по 12 наградам, предлагают следующее занятие и рассчитывают прогноз при достаточной истории пробников.
+<p align="center">
+  <a href="docs/assets/lesson.png"><img src="docs/assets/lesson.png" width="69%" alt="Desktop lesson showing how four lights represent a binary number"></a>
+  <a href="docs/assets/quiz.png"><img src="docs/assets/quiz.png" width="28%" alt="Mobile quiz in dark mode showing why binary 1011 equals 11"></a>
+</p>
 
-## Как устроено занятие
+## Try the demo
 
-| | Возможности |
-|:--|:--|
-| **01 · Изучить** | Каталог, избранное, конспекты с кодом, формулами и таблицами. |
-| **02 · Вспомнить** | Карточки с четырьмя оценками. FSRS рассчитывает следующее повторение для каждого ученика. |
-| **03 · Проверить** | В квизе объяснение появляется сразу. В тематическом тесте разбор открывается после сдачи. |
-| **04 · Разобрать ошибки** | История попыток, баллы, время, динамика и темы для повторения. |
+Use **Node.js 24** with npm and **Python 3.12**. No PostgreSQL service, API keys or student account required. The demo includes three worked exercises, six flashcards, a five-question quiz and a ten-question test.
 
-Если редактор исправил ключ задания, в разборе видны новый балл и первоначальный результат. Ответ ученика сохраняется. [Как работают черновики и исправления](docs/C2.md).
-
-Предметный пробник рассчитан на **40 заданий и 50 баллов**. Сборщик Z3 проверяет возможность составить четыре независимых варианта. До наполнения и проверки банка пробник закрыт.
-
-## Быстрый старт
-
-На подготовленном компьютере открой [Открыть ENTcord.cmd](Открыть%20ENTcord.cmd). Для первого запуска из чистой копии нужны Windows x64, Node.js с npm и Python 3.12 с Python Launcher.
-
-```powershell
-npm.cmd ci
-py -3.12 -m venv apps/api/.venv
-& .\apps\api\.venv\Scripts\python.exe -m pip install -r apps/api/requirements.txt
-npm.cmd run build
-npm.cmd start
+```sh
+git clone https://github.com/EISELXxX/orbit-ent.git
+cd orbit-ent
+npm ci
+npm run build
 ```
 
-Открой [ENTcord на этом компьютере](http://127.0.0.1:8024/). Регистрация по почте создаёт кабинет без курса. Владелец отдельно [открывает информатику](docs/C1.md#access) и [назначает редактора](docs/C0.md#editor). Для остановки служб выполни `npm.cmd stop`.
-
-## Карта проекта
-
-| Каталог | Назначение |
-|:--|:--|
-| [apps/web](apps/web) | React 19, TypeScript, Vite, PWA и две темы оформления |
-| [apps/api](apps/api) | Django, PostgreSQL 17, авторизация, редактор и учебные алгоритмы |
-| [Импорт](apps/api/learning/ingest) | ZIP, PDF, локальный Tesseract RU/KK/EN и проверка повторных загрузок |
-| [tools](tools) | Локальный запуск, резервные копии и проверка восстановления |
-| [docs](docs) | Решения, [план разработки](docs/PLAN.md) и [аудит до C0](docs/AUDIT.md) |
-
-## Проверки перед обновлением
+**Windows · PowerShell** with Python 3.12 on PATH. If you use the Python launcher, replace the first `python` with `py -3.12`.
 
 ```powershell
-npm.cmd test
-npm.cmd run build
-npm.cmd run test:pg
+python -m venv apps/api/.venv
+.\apps\api\.venv\Scripts\python.exe -m pip install -r apps/api/requirements.txt
+.\apps\api\.venv\Scripts\python.exe tools/demo.py
 ```
 
-[GitHub Actions](.github/workflows/ci.yml) проверяет изменения в `main` и запросах на слияние. Серверные тесты создают отдельный временный PostgreSQL. Рабочая база для них не нужна.
+<details>
+<summary><strong>Linux · Bash</strong></summary>
 
-> [!IMPORTANT]
-> Репозиторий содержит исходники. Локальные кабинеты, личные коды, снимки базы и оригиналы учебных материалов остаются на компьютере. Перед работой с данными прочитай [инструкцию по резервированию](docs/C0.md#backup).
+```sh
+python3.12 -m venv apps/api/.venv
+source apps/api/.venv/bin/activate
+python -m pip install -r apps/api/requirements.txt
+python tools/demo.py
+```
+
+</details>
+
+1. Open the loopback URL printed in the terminal. Choose **Войти** (sign in) → **По ID · Бета** and paste the temporary ID.
+2. Open **Материалы** → **Системы счисления** (number systems). Try **Задания** for a worked exercise.
+3. Start **Квизы** for immediate feedback, or **Тесты** to see the answers only after submission. Starting practice or marking the lesson as read unlocks **Карточки** (flashcards).
+
+Press **Ctrl+C** to stop. [The demo](tools/demo.py) uses a temporary SQLite database and an empty book directory. Restarting creates a new ID and resets server-side progress. For the persistent PostgreSQL installation, see the [Windows guide in Russian](docs/LOCAL.md).
+
+## Engineering notes
+
+| Question | How ENTcord handles it |
+| --- | --- |
+| What if a connection drops after a flashcard rating? | The [browser queue](apps/web/src/outbox.ts) retains pending events. The [server](apps/api/learning/views.py) checks the event ID before updating the FSRS schedule. |
+| Can the same student switch subjects without mixing progress? | [Course access](apps/api/learning/access.py) scopes lessons, media and attempts to an authorized subject. [Tests](apps/api/learning/test_history.py) cover switching and revocation. |
+| What if an answer key changes after a test? | The [correction flow](apps/api/learning/corrections.py) preserves the submitted answer and original score alongside the revised score. |
+| How are assessments assembled? | [Practice sets](apps/api/learning/forms.py) distribute related question families. The [Z3 solver](apps/api/learning/assessment.py) checks whether a computer science bank can supply four independent forms. Full exams are disabled in the demo. |
+| How does a scan become a lesson? | A [local pipeline](apps/api/learning/ingest) handles archives and OCR. The [editorial workflow](docs/C2.md) separates drafts from published revisions. OCR accuracy still needs a labeled evaluation set. |
+
+## Development
+
+The [React 19 and TypeScript client](apps/web) builds with Vite. The [Django application](apps/api) serves the bundle and API, with PostgreSQL 17 for persistent installations.
+
+| Check | Command |
+| --- | --- |
+| Web tests and production build | `npm test` and `npm run build` |
+| Disposable API walkthrough | `python tools/demo.py --check` in the virtual environment |
+| Migrations and backend tests on Windows x64 | `npm.cmd run test:pg` |
+
+[CI](.github/workflows/ci.yml) tests changes to main and pull requests. See [contributing](CONTRIBUTING.md) for reproducible tasks, the [roadmap](docs/ROADMAP.md) and [changelog](CHANGELOG.md) for project history, and [security](SECURITY.md) for private reports.
+
+Maintained by [@EISELXxX](https://github.com/EISELXxX). Original code is available under [MIT](LICENSE). See [license scope](NOTICE.md) for branding, third-party assets and study materials.
