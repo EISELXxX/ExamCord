@@ -10,7 +10,7 @@ from django.views.decorators.http import require_GET
 
 from .access import COURSE, CourseAccess
 
-ROOT = settings.BASE_DIR.parents[1] / ".local/books/Informatika-5-11"
+ROOT = settings.BOOKS_ROOT
 _pdf_lock = Lock()
 
 

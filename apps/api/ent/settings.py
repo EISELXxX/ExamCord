@@ -13,6 +13,7 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 # Registration never grants staff rights, even with a legacy launcher.
 LOCAL_OWNER = False
 INGEST_ROOT = BASE_DIR.parents[1] / ".local" / "runtime" / "ingest"
+BOOKS_ROOT = BASE_DIR.parents[1] / ".local/books/Informatika-5-11"
 # Each local installation opts in separately. The published pool must still pass
 # the four-form assessment blueprint before an informatics exam can start.
 FULL_EXAM_ENABLED = not TESTING and (INGEST_ROOT.parent / "informatics-exam.enabled").is_file()
