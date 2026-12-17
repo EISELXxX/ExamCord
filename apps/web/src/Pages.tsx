@@ -1,9 +1,10 @@
 import {Coach} from './Growth'
+import { HistoryPeriods } from './HistoryNotes'
 import {PlanLink} from './EntPlanner'
 import { SpaceHome, SubjectIcon, spaceStatus } from './Subjects'
 import { stale, selectedSpace, type SubjectChoice } from './api'
 import { useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   BookOpen,
@@ -23,6 +24,7 @@ import {
   Globe2,
   Flame,
   History,
+  Images,
   Layers,
   ListChecks,
   LockKeyhole,
@@ -43,6 +45,8 @@ import {
   appKey,
   dateKey,
   fmt,
+  historyExcerpt,
+  historyNotesOnly,
   lessonChapters,
   matchTopic,
   moveDay,
@@ -332,7 +336,7 @@ export function Home(p: ScreenProps) {
       <PlanLink state={state}/>
 
       <Resume state={state} />
-      {(!space || amount > 0) && (
+      {historyNotesOnly(state.topics) ? <HistoryPeriods state={state} /> : (!space || amount > 0) && (
         <section>
           <h2 className="group-heading">{t.quick}</h2>
           <div className="shortcuts">
@@ -444,9 +448,14 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
   const { state, savedOnly } = p
   const [query, search] = useState(''),
     [filter, setFilter] = useState(0)
+  const [params, setParams] = useSearchParams()
+  const history = state.user?.course?.subject === 'kazakhstan-history'
+  const selected = history && !savedOnly && state.topics.some(t => t.section === params.get('period'))
+    ? params.get('period') || '' : ''
   const topics = state.topics.filter((item) => !savedOnly || state.saved.includes(item.id))
   const visible = topics.filter(
-    (item) => matchTopic(item, query) && (!filter || state.read.includes(item.id) === (filter === 1)),
+    (item) => (!selected || item.section === selected) && matchTopic(item, query)
+      && (!filter || state.read.includes(item.id) === (filter === 1)),
   )
   const groups = Array.from(new Set(visible.map((v) => v.section)))
   async function save(topicId: number) {
@@ -458,7 +467,7 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
     }
   }
   return (
-    <div className="page-flow">
+    <div className={history && !savedOnly ? 'page-flow history-catalog' : 'page-flow'}>
       {!savedOnly && (
         <div className="panel course-heading">
           <span className="tile">{selectedTitle(state) ? <BookOpen /> : <CodeXml />}</span>
@@ -480,6 +489,7 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
         </div>
       )}
       {!savedOnly && <Resume state={state} />}
+      {history && !savedOnly && topics.length > 0 && <HistoryPeriods state={state} selected={selected} />}
       {topics.length === 0 ? (
         <Empty
           icon={savedOnly ? <Bookmark /> : <BookOpen />}
@@ -501,13 +511,13 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
       ) : (
         <>
           <div className="series-head">
-            <h2>{t.syllabus}</h2>
+            <h2>{history ? lesson.historyNotes : t.syllabus}</h2>
             <div className="searchbox">
               <Search size={18} />
               <input
                 value={query}
-                aria-label={t.search}
-                placeholder={t.search}
+                aria-label={history ? lesson.topicSearch : t.search}
+                placeholder={history ? lesson.topicSearch : t.search}
                 onChange={(e) => search(e.target.value)}
               />
               {query && (
@@ -529,19 +539,28 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
               <h3>{section || selectedTitle(state) || t.subject}</h3>
               {visible
                 .filter((topic) => topic.section === section)
-                .map((topic) => (
+                .map((topic) => {
+                  const excerpt = historyExcerpt(topic, query)
+                  return (
                   <div key={topic.id} className="item">
                     <Link to={'/lesson/' + topic.id}>
                       {state.read.includes(topic.id) ? <CircleCheck className="positive" /> : <BookOpen />}
                       <div>
                         <strong>{topic.title}</strong>
-                        {topic.description && <small>{topic.description}</small>}
+                        {excerpt ? (
+                          <small className="history-excerpt" aria-label={lesson.topicMatch}>
+                            {excerpt.before}<mark>{excerpt.match}</mark>{excerpt.after}
+                          </small>
+                        ) : topic.description && <small>{topic.description}</small>}
                         <span className="course-materials">
                           {lessonChapters(topic).length > 0 && (
                             <span>
                               <BookOpen aria-hidden />
                               {lesson.chapters(lessonChapters(topic).length)}
                             </span>
+                          )}
+                          {!!topic.imageCredits?.length && (
+                            <span><Images aria-hidden />{lesson.illustrations(topic.imageCredits.length)}</span>
                           )}
                           {topic.cards.length > 0 && (
                             <span>
@@ -566,7 +585,8 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
                       <Bookmark fill={state.saved.includes(topic.id) ? 'currentColor' : 'none'} />
                     </button>
                   </div>
-                ))}
+                  )
+                })}
             </section>
           ))}
           {!groups.length && (
@@ -576,6 +596,7 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
                 onClick={() => {
                   search('')
                   setFilter(0)
+                  if (selected) setParams({})
                 }}
               >
                 {t.reset}
@@ -592,6 +613,11 @@ export function Exam(p: PageProps) {
   const navigate = useNavigate(),
     { state } = p
   const history = state.user?.course?.subject === 'kazakhstan-history'
+  if (history && !state.examReady && historyNotesOnly(state.topics)) return (
+    <Empty icon={<BookOpen />} title={lesson.historyNotes} subtitle={lesson.historyNotesHint}>
+      <Link className="btn primary" to="/learn">{t.toLearn}<ArrowRight size={16} /></Link>
+    </Empty>
+  )
   if (state.user?.course && !history && state.user.course.subject !== 'informatics')
     return (
       <Empty icon={<FileQuestion />} title={selectedTitle(state) || t.exam} subtitle={t.subjectExamPending} />

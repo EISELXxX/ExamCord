@@ -32,12 +32,39 @@ export function lessonChapters(topic: Topic) {
   const rows = [...(topic.exercises ?? []), ...(topic.books ?? [])]
   return [...new Set(rows.map(row => row.chapter).filter(Boolean))]
 }
+export function historyNotesOnly(topics: Topic[]) {
+  return topics.length > 0 && topics.every(t =>
+    t.subject === 'kazakhstan-history' && !t.quizCount && !t.testCount && !t.cards.length && !t.exercises?.length,
+  )
+}
+
+function searchable(text: string) {
+  return text.toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/[‑–—]/g, '-')
+}
+
+// Only the public lesson text is searchable. Keep URLs, digests and Markdown control words out.
+export function historyExcerpt(topic: Topic, q: string) {
+  if (topic.subject !== 'kazakhstan-history' || !q.trim()) return null
+  const plain = topic.body
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^`{3}history\s*\n(?:time|cards|flow)\||^`{3}|^#{2,3} |^> |^\|[-:| ]+\|$/gm, '')
+    .replace(/\*\*/g, '').replace(/[\s|]+/g, ' ').trim()
+  const needle = searchable(q.trim())
+  const pos = searchable(plain).indexOf(needle)
+  if (pos < 0) return null
+  const start = pos <= 46 ? 0 : plain.indexOf(' ', pos - 46) + 1
+  const end = plain.indexOf(' ', pos + needle.length + 58)
+  return {
+    before: (start ? '…' : '') + plain.slice(Math.min(pos, start), pos),
+    match: plain.slice(pos, pos + needle.length),
+    after: plain.slice(pos + needle.length, end < 0 ? undefined : end) + (end < 0 ? '' : '…'),
+  }
+}
+
 export function matchTopic(topic: Topic, q: string) {
   if (!q.trim()) return true
-  return [topic.title, topic.description, topic.section, ...lessonChapters(topic)]
-    .join(' ')
-    .toLocaleLowerCase('ru')
-    .includes(q.trim().toLocaleLowerCase('ru'))
+  const labels = [topic.title, topic.description, topic.section, ...lessonChapters(topic)].join(' ')
+  return searchable(labels).includes(searchable(q.trim())) || !!historyExcerpt(topic, q)
 }
 export function streak(dates: string[], today = new Date()) {
   let v = dates.includes(dateKey(today)) ? today : moveDay(today, -1),

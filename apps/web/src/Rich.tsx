@@ -4,29 +4,48 @@ import { createPortal } from "react-dom";
 import { lazy, Suspense, useRef, useState } from "react";
 import { diagramText, StudyFigure } from "./StudyFigure";
 import { ru as t } from "./learning.ru";
-import { ListTree, ChevronDown } from "lucide-react";
+import { ListTree, ChevronDown, Maximize2 } from "lucide-react";
+import type { Topic } from "./api";
+import { HistoryBlock } from "./HistoryNotes";
 
-type RichProps = { text: string; chapters?: string[]; start?: number; solution?: boolean };
+type RichProps = {
+  text: string;
+  chapters?: string[];
+  start?: number;
+  solution?: boolean;
+  credits?: Topic["imageCredits"];
+};
 
-function StudyImage({ src, alt }: {src: string; alt: string}) {
+function StudyImage({ src, alt, credit }: {
+  src: string;
+  alt: string;
+  credit?: NonNullable<Topic["imageCredits"]>[number];
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [large, setLarge] = useState(false);
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="study-thumbnail" aria-label={t.enlargeImage + " · " + alt}
-      onClick={() => { setLarge(false); setOpen(true); dialog.current?.showModal() }}>
-      <img src={src} alt={alt} loading="lazy" />
-      <span>{t.enlargeImage}</span>
-    </button>
+    <span className="study-plate" data-kind={credit?.kind}>
+      <button type="button" className="study-thumbnail" aria-label={t.enlargeImage + " · " + alt}
+        onClick={() => { setLarge(false); setOpen(true); dialog.current?.showModal() }}>
+        <img src={src} width={credit?.width} height={credit?.height} alt={alt} loading="lazy" />
+        <span><Maximize2 size={16} aria-hidden />{t.zoomIn}</span>
+      </button>
+      {credit && alt && <span className="study-caption">
+        <b>{credit.kind === "map" ? t.showMap : credit.kind === "drawing" ? t.showDiagram : t.showPhoto}</b>
+        {alt}
+      </span>}
+    </span>
     {typeof document !== "undefined" && createPortal(
       <dialog className="study-zoom" ref={dialog} aria-label={alt || t.enlargeImage}
         onClose={() => setOpen(false)} onClick={e => { if(e.target===dialog.current) dialog.current.close() }}>
         {open && <>
           <div className="study-tools">
-            <button type="button" className="btn" onClick={() => setLarge(!large)}>{large ? t.fitImage : t.actualSize}</button>
-            <button type="button" className="btn primary" onClick={() => dialog.current?.close()}>{t.closeImage}</button>
+            <button type="button" className="btn" aria-pressed={large} onClick={() => setLarge(!large)}>{large ? t.zoomFit : t.zoomIn}</button>
+            <button type="button" className="btn primary" aria-label={t.closeImage} onClick={() => dialog.current?.close()}>{t.dismiss}</button>
           </div>
           <div className="study-scroll" data-large={large}><img src={src} alt={alt} /></div>
+          {credit && <p className="study-legend">{alt}</p>}
         </>}
       </dialog>, document.body
     )}
@@ -90,7 +109,7 @@ const Markdown = lazy(async () => {
     import("katex/dist/katex.min.css"),
   ]);
   return {
-    default: function Rich({ text, chapters, start, solution }: RichProps) {
+    default: function Rich({ text, chapters, start, solution, credits }: RichProps) {
       const subsections =
         start !== undefined && !chapters
           ? Array.from(text.matchAll(/^### (.+)$/gm), (match) => match[1])
@@ -130,6 +149,8 @@ const Markdown = lazy(async () => {
                     /^language-/,
                     "",
                   );
+                  if (lang === "history" && code.children[0]?.type === "text")
+                    return <HistoryBlock source={code.children[0].value} fallback={children} />;
                   if (lang === "orbit-board") return <BoardLab />;
                   if (lang === "orbit-radix") return <RadixLab />;
                   if (["python", "sql", "html", "css"].includes(lang))
@@ -149,7 +170,7 @@ const Markdown = lazy(async () => {
               ),
               img: ({ src, alt }) =>
                 typeof src === "string" && /^\/(?![/\\])/.test(src) ? (
-                  src.startsWith("/api/v1/media/") ? <StudyImage src={src} alt={alt || ""} /> :
+                  src.startsWith("/api/v1/media/") ? <StudyImage src={src} alt={alt || ""} credit={credits?.find(c => c.image === src)} /> :
                     <img src={src} alt={alt || ""} loading="lazy" />
                 ) : (
                   <span>{alt}</span>
@@ -169,9 +190,10 @@ const Markdown = lazy(async () => {
   };
 });
 
-export function Rich({ text, chapters, start, solution }: RichProps) {
+export function Rich({ text, chapters, start, solution, credits }: RichProps) {
   if (!text) return null;
-  const fallback = <span className="lr-plain">{diagramText(text)}</span>;
+  const fallback = credits?.length ? <div className="history-placeholder" aria-busy="true" /> :
+    <span className="lr-plain">{diagramText(text)}</span>;
   return (
     <div
       className="lr-rich"
@@ -179,7 +201,7 @@ export function Rich({ text, chapters, start, solution }: RichProps) {
     >
       {/[#*$_\x60~\[\]|\n]/.test(text) ? (
         <Suspense fallback={fallback}>
-          <Markdown solution={solution} text={text} chapters={chapters} start={start} />
+          <Markdown solution={solution} text={text} chapters={chapters} start={start} credits={credits} />
         </Suspense>
       ) : (
         fallback

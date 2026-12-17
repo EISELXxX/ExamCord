@@ -48,7 +48,7 @@ import {
   selectedTitle,
   type State,
 } from './api'
-import { appKey, dateKey, fmt, readLocal, storeLocal, type Goal } from './logic'
+import { appKey, dateKey, fmt, historyNotesOnly, readLocal, storeLocal, type Goal } from './logic'
 import { t } from './ru'
 import { Home, Catalog, Stats, Exam, Empty, TrackPending } from './Pages'
 import {
@@ -403,6 +403,8 @@ function App() {
     prompt(null)
   }
   const section = menu.find(([p]) => pathname === p)
+  const notesOnly = historyNotesOnly(state.topics) && !state.examReady && !state.active
+  const primaryLinks = notesOnly ? [menu[0], menu[1], menu[4]] : menu.slice(0, 5)
   const title = pathname.startsWith('/books/') ? t.books : pathname === '/profile' ? t.profile : section?.[1]
   const learnHeader = /^\/(cards|results|lesson|play)(\/|$)/.test(pathname)
   useEffect(() => {
@@ -446,7 +448,7 @@ function App() {
           </button>
         </div>
         <nav aria-label={t.topNav}>
-          {menu.slice(0, 5).map(navItem)}
+          {primaryLinks.map(navItem)}
           {state.user?.planner && navItem(menu[9])}
           {state.user && navItem(menu[10])}
           <hr />
@@ -656,7 +658,7 @@ function App() {
         </div>
       </main>
       <nav ref={bottom} className="mobile-nav" aria-label={t.topNav}>
-        {menu.slice(0, 5).map(navItem)}
+        {notesOnly ? [...primaryLinks, menu[6]].map(navItem) : primaryLinks.map(navItem)}
       </nav>
       {!loading && !state.user && !modal && intro && <Welcome done={mode=>{storeLocal('entcord:intro',true);setIntro(false);if(mode)open(mode)}}/>}
       {(modal === 'auth'||modal==='register') && <AuthDialog registerFirst={modal==='register'} update={s=>{update(s);if(modal==='register')navigate('/profile')}} toast={toast} close={close} />}

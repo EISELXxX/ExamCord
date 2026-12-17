@@ -7,7 +7,18 @@ export type Topic = {
   section: string
   description: string
   body: string
-  imageCredits?: { image: string; author: string; license: string; source_url?: string; license_url?: string; changes?: string }[]
+  imageCredits?: {
+    image: string
+    author: string
+    license: string
+    source_url?: string
+    license_url?: string
+    changes?: string
+    width?: number
+    height?: number
+    kind?: 'map' | 'drawing' | 'photo'
+    cover?: boolean
+  }[]
   exercises?: { title: string; chapter: string; prompt: string; solution: string }[]
   books?: { title: string; chapter: string; first: number; last: number; href: string }[]
   cards: { id: number; front: string; back: string; revision?: number }[]

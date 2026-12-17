@@ -4,6 +4,8 @@ import { enqueue, inspect, drain, type ReviewEvent } from './outbox'
 import { stale } from './api'
 import { Rich } from './Rich'
 import { LessonMaterials } from './LessonMaterials'
+import { HistoryNeighbors, HistorySiblings, periodPath } from './HistoryNotes'
+import { historyNotesOnly } from './logic'
 import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { Choices, usePopup } from './motion'
 import type { ReactNode } from 'react'
@@ -175,6 +177,7 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
       </div>
     )
   const topicId = topic.id
+  const reading = historyNotesOnly([topic])
   const read = state.read.includes(topicId)
   const saved = state.saved.includes(topicId)
   async function mark(action: 'read' | 'bookmark') {
@@ -191,8 +194,8 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
   }
   return (
     <div className="lr-page">
-      <Back to="/learn">{t.learn}</Back>
-      <div className="lr-lesson-grid">
+      <Back to={reading ? periodPath(topic.section) : '/learn'}>{t.learn}</Back>
+      <div className={'lr-lesson-grid' + (reading ? ' history-reading' : '')}>
         <article className="panel lr-article">
           <header>
             <div className="lr-line">
@@ -230,8 +233,9 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
               </footer>
             )}
           </LessonMaterials>
+          {reading && <HistoryNeighbors topic={topic} topics={state.topics} />}
         </article>
-        <LessonActions topic={topic} history={state.history} />
+        {reading ? <HistorySiblings topic={topic} state={state} /> : <LessonActions topic={topic} history={state.history} />}
       </div>
     </div>
   )

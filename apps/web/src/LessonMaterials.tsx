@@ -94,6 +94,7 @@ export function LessonMaterials({
     chapters.every((name, i) => parts[i + 1].split("\n")[0].trim() === name);
   const selected = aligned ? chapters.indexOf(chapter) : -1;
   const text = selected < 0 ? body : "## " + parts[selected + 1];
+  const illustrations = topic.imageCredits?.filter(credit => selected < 0 || text?.includes(credit.image)) ?? [];
   const tasks =
     selected < 0
       ? exercises
@@ -185,6 +186,7 @@ export function LessonMaterials({
             start={selected < 0 ? 0 : selected}
             key={chapter}
             text={text || t.noLesson}
+            credits={topic.imageCredits}
             chapters={selected < 0 ? chapters : undefined}
           />
           {tasks.length > 0 && (
@@ -206,10 +208,10 @@ export function LessonMaterials({
       )}
       {view === "exercises" && <Exercises key={chapter} rows={tasks} />}
       {view === "books" && <Books key={chapter} rows={sources} external={topic.subject !== "informatics"} />}
-      {view === "books" && !!topic.imageCredits?.length && (
+      {(view === "books" || view === "lesson") && illustrations.length > 0 && (
         <details className="study-sources">
           <summary>{t.sourceImages}</summary>
-          {topic.imageCredits.map(credit => (
+          {illustrations.map(credit => (
             <div key={credit.image}>
               <a href={credit.image} target="_blank" rel="noopener noreferrer">
                 <img src={credit.image} loading="lazy" alt={t.enlargeImage} />
