@@ -1,12 +1,21 @@
-import {Forecast} from './Growth'
+import { Forecast } from "./Growth";
 import { EntCalendar } from "./EntCalendar";
-import { useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import {
   LockKeyhole,
   LockKeyholeOpen,
   Check,
   ArrowRight,
   Target,
+  Minus,
+  Plus,
+  CalendarDays,
+  CheckCircle2,
+  SlidersHorizontal,
+  ChartColumn,
+  Save,
+  ChevronDown,
+  NotebookPen,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { post, stale, type PageProps, type State } from "./api";
@@ -21,7 +30,7 @@ import {
   type Plan,
   type PlannerData,
 } from "./planner";
-import { appKey, readLocal, targetDays, type Goal } from "./logic";
+import { appKey, dateKey, readLocal, targetDays, type Goal } from "./logic";
 import "./planner.css";
 
 export function PlanLink({ state }: { state: State }) {
@@ -69,10 +78,45 @@ function initial(data: PlannerData, state: State) {
   p.date = local.find((g) => g?.date)?.date ?? "";
   return p;
 }
+const shortNames: Record<string, string> = {
+  informatics: "Инф.",
+  mathematics: "Мат.",
+  chemistry: "Хим.",
+  biology: "Био.",
+  geography: "Гео.",
+  law: "Право",
+  "world-history": "ВИ",
+  "kazakhstan-history": "Ист. КЗ",
+  "reading-literacy": "Чтение",
+  "math-literacy": "Мат. гр.",
+};
+
+function fill(value: number, min: number, max: number) {
+  return {
+    "--fill": (max === min ? 100 : (100 * (value - min)) / (max - min)) + "%",
+  } as CSSProperties;
+}
+
+function examTime(date: string) {
+  if (!date) return "Можно указать позже";
+  if (date < dateKey(new Date())) return "Экзамен уже прошёл";
+  const days = targetDays(date);
+  if (!days) return "Экзамен сегодня";
+  if (days === 1) return "Экзамен завтра";
+  const form = new Intl.PluralRules("ru").select(days);
+  return (
+    "До экзамена " +
+    days +
+    (form === "one" ? " день" : form === "few" ? " дня" : " дней")
+  );
+}
+
 export function Planner({ state, update, toast, refresh }: PageProps) {
   const data = state.user!.planner!;
   const { rows } = data;
-  const [draft, set] = useState(() => initial(data, state));
+  const firstMissing = useRef<HTMLInputElement>(null);
+  const [startingPlan, setStartingPlan] = useState(() => initial(data, state));
+  const [draft, set] = useState(startingPlan);
   const [version, stamp] = useState(data.version);
   const [text, T] = useState(String(draft.target));
   const [busy, B] = useState(false);
@@ -124,6 +168,7 @@ export function Planner({ state, update, toast, refresh }: PageProps) {
       const fresh = next.user!.planner!;
       const value = initial(fresh, next);
       stamp(fresh.version);
+      setStartingPlan(value);
       set(value);
       T(String(value.target));
       update(next);
@@ -139,79 +184,97 @@ export function Planner({ state, update, toast, refresh }: PageProps) {
       B(false);
     }
   }
+  const editing = dirty && (data.plan !== null || draft !== startingPlan);
   const drift = version !== data.version;
   return (
     <div className="ent-plan">
       <section className="plan-banner">
-        <div>
-          <label htmlFor="total-goal">Моя цель ЕНТ</label>
-          <div>
+        <div className="plan-target">
+          <label htmlFor="total-goal">
+            <Target size={18} />
+            Целевой балл
+          </label>
+          <div className="plan-number">
             <input
               id="total-goal"
               type="number"
               min={lo}
               max={hi}
+              inputMode="numeric"
               value={text}
+              aria-invalid={!valid}
               onChange={(e) => changeTarget(e.target.value)}
-            />{" "}
-            / 140
+            />
+            <span>/ 140</span>
+            <button
+              type="button"
+              aria-label="Уменьшить цель"
+              disabled={draft.target <= lo}
+              onClick={() => changeTarget(String(draft.target - 1))}
+            >
+              <Minus size={17} />
+            </button>
+            <button
+              type="button"
+              aria-label="Увеличить цель"
+              disabled={draft.target >= hi}
+              onClick={() => changeTarget(String(draft.target + 1))}
+            >
+              <Plus size={17} />
+            </button>
           </div>
           <input
             aria-label="Общий балл"
             type="range"
-            min={21}
-            max={140}
+            min={lo}
+            max={hi}
+            style={fill(draft.target, lo, hi)}
+            disabled={lo === hi}
             value={draft.target}
-            onChange={(e) =>
-              changeTarget(String(clamp(+e.target.value, lo, hi)))
-            }
+            onChange={(e) => changeTarget(e.target.value)}
           />
-          <small>
-            Доступно от {lo} до {hi} баллов
-          </small>
+          <div className="plan-scale">
+            <small>
+              {lo === hi ? "Все баллы закреплены" : "От " + lo + " до " + hi}
+            </small>
+            <small>{Math.round(draft.target / 1.4)}% от максимума</small>
+          </div>
         </div>
-        <div>
-          <label>
+        <div className="plan-date">
+          <label htmlFor="exam-day">
+            <CalendarDays size={18} />
             Дата ЕНТ
-            <input
-              type="date"
-              value={p.date}
-              onChange={(e) => set({ ...draft, date: e.target.value })}
-            />
           </label>
-          <small>
-            {p.date
-              ? "До экзамена · " + targetDays(p.date) + " дн."
-              : "Дату можно указать позже"}
-          </small>
-        </div>
-        <div
-          className="plan-ring"
-          style={{
-            background:
-              "conic-gradient(#7653eb " + draft.target / 1.4 + "%,#ffffff70 0)",
-          }}
-        >
-          <b>{Math.round(draft.target / 1.4)}%</b>
+          <input
+            id="exam-day"
+            type="date"
+            value={draft.date}
+            onChange={(e) => set({ ...draft, date: e.target.value })}
+          />
+          <small>{examTime(draft.date)}</small>
         </div>
       </section>
-      <EntCalendar />
-      <Forecast data={data}/>
+      <div className="plan-tools">
+        <EntCalendar />
+        <Forecast data={data} />
+      </div>
       {!valid && (
         <div className="notice error" role="alert">
-          Выбери целое число от {lo} до {hi} или сними фиксацию. Ниже сохранено
+          Выбери целое число от {lo} до {hi} или сними фиксацию. Ниже показано
           распределение на {draft.target} баллов.
         </div>
       )}
       <div className="plan-layout">
-        <section className="panel inset">
+        <section className="panel inset plan-scores">
           <div className="section-head">
-            <h2>Баллы по предметам</h2>
+            <h2>
+              <SlidersHorizontal />
+              Баллы по предметам
+            </h2>
             <b>{sum(draft.scores)} / 140</b>
           </div>
           <p className="subtle">
-            Закрепи балл замком. Остаток распределится между свободными
-            предметами.
+            Закрепи балл замком. Остальные баллы распределятся автоматически.
           </p>
           {rows.map((r, i) => {
             const locked = draft.locked[i],
@@ -220,14 +283,14 @@ export function Planner({ state, update, toast, refresh }: PageProps) {
             const low = Math.max(r.min, draft.target - hi + r.max),
               high = Math.min(r.max, draft.target - lo + r.min);
             return (
-              <div key={r.code} className="plan-row">
+              <div key={r.code} className="plan-row" data-index={i}>
                 <SubjectIcon code={r.code} />
                 <div>
                   <strong>{r.title}</strong>
                   <small>
-                    Мин. {r.min} ·{" "}
+                    Минимум {r.min} ·{" "}
                     {cur === null
-                      ? "Нет результата"
+                      ? "Нет данных"
                       : cur +
                         " сейчас · " +
                         (n > cur
@@ -241,6 +304,7 @@ export function Planner({ state, update, toast, refresh }: PageProps) {
                 <button
                   type="button"
                   className="icon-btn"
+                  title={locked ? "Открепить балл" : "Закрепить балл"}
                   aria-label={"Закрепить · " + r.title}
                   aria-pressed={locked}
                   onClick={() => {
@@ -263,6 +327,7 @@ export function Planner({ state, update, toast, refresh }: PageProps) {
                   min={r.min}
                   max={r.max}
                   value={n}
+                  style={fill(n, r.min, r.max)}
                   disabled={!valid || locked || low >= high}
                   onChange={(e) =>
                     set(changeScore(rows, draft, i, +e.target.value))
@@ -276,117 +341,150 @@ export function Planner({ state, update, toast, refresh }: PageProps) {
             дополнительные требования.
           </small>
         </section>
-        <aside className="plan-side">
-          <section className="panel inset">
-            <h2>{personal ? "Твой план" : "Варианты цели"}</h2>
-            <p className="subtle">
-              {personal
-                ? "По введённым и доступным результатам · " +
-                  present +
-                  " из 140. " +
-                  (draft.target > present
-                    ? "Нужно ещё " + (draft.target - present) + " баллов."
-                    : "Цель набрана.")
-                : "Сравни варианты или введи результаты пяти предметов для рекомендации."}
+        <aside className="panel inset plan-side">
+          <h2>
+            <ChartColumn />
+            {personal ? "Твой план" : "Варианты цели"}
+          </h2>
+          <p className="subtle">
+            {personal
+              ? "По твоим результатам — " +
+                present +
+                " из 140. " +
+                (draft.target > present
+                  ? "Нужно ещё " + (draft.target - present) + " баллов."
+                  : "Цель набрана.")
+              : "Выбери вариант или настрой баллы самостоятельно."}
+          </p>
+          {auto && (
+            <p>
+              Диапазон по пробникам · {sum(estimates.map((e) => e!.low))}–
+              {sum(estimates.map((e) => e!.high))}
             </p>
-            {auto && (
-              <p>
-                Диапазон по пробникам · {sum(estimates.map((e) => e!.low))}–
-                {sum(estimates.map((e) => e!.high))}
-              </p>
-            )}
-            {options.map((o, j) => (
-              <button
-                type="button"
-                className="plan-option"
-                disabled={!valid}
-                aria-pressed={o.scores.every((v, k) => draft.scores[k] === v)}
-                key={o.label}
-                onClick={() => set({ ...draft, scores: o.scores })}
-              >
-                <strong>
-                  {o.label}
-                  {o.scores.every((v, k) => draft.scores[k] === v) && (
-                    <Check size={16} />
-                  )}
-                </strong>
-                <span>
-                  {o.scores.map((x, i) => (
-                    <b key={i} title={rows[i].title}>
-                      {x}
-                    </b>
-                  ))}
+          )}
+          {options.map((o, j) => (
+            <button
+              type="button"
+              className="plan-option"
+              disabled={!valid}
+              aria-pressed={o.scores.every((v, k) => draft.scores[k] === v)}
+              key={o.label}
+              onClick={() => set({ ...draft, scores: o.scores })}
+            >
+              <strong>
+                {o.label}
+                <span className="plan-radio">
+                  <Check size={13} />
                 </span>
-                {personal && j === 0 && (
-                  <small>Рекомендуем по твоим баллам</small>
-                )}
-              </button>
-            ))}
-            <small>
-              Порядок баллов совпадает со списком предметов.
-              {options.length === 1
-                ? " При этих ограничениях варианты совпадают."
-                : ""}
-            </small>
-          </section>
-          <section className="panel inset">
-            <h2>Мои результаты</h2>
-            <p className="subtle">
-              Укажи баллы последнего пробника. Они не меняют статистику.
-            </p>
-            {rows.map((r, i) => (
-              <label className="plan-baseline" key={r.code}>
-                <span>
-                  {r.title}
-                  <small>
-                    {p.manual[i] !== null
-                      ? "Вручную"
-                      : estimates[i]
-                        ? "Среднее за " + r.samples.length + " пробн."
-                        : "До " + r.max + " баллов"}
-                  </small>
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  max={r.max}
-                  aria-label={"Результат · " + r.title}
-                  placeholder={String(estimates[i]?.avg ?? "—")}
-                  value={p.manual[i] ?? ""}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    set({
-                      ...draft,
-                      manual: p.manual.map((v, k) =>
-                        k !== i
-                          ? v
-                          : value === ""
-                            ? null
-                            : clamp(Math.round(+value), 0, r.max),
-                      ),
-                    });
-                  }}
-                />
-              </label>
-            ))}
-            <details>
-              <summary>Как считаем рекомендацию</summary>
-              <p>
-                Предлагаем распределение с меньшими изменениями от текущих
-                баллов. Учитываем запас до максимума. Для автоматических оценок
-                учитываем также разброс и динамику. Замки остаются в силе.
-              </p>
-              <p>
-                После 3 независимых полных пробников по предмету за 90 дней
-                используем среднее последних 5. Введённый балл заменяет среднее.
-                При автоматических оценках по всем предметам показываем сумму
-                минимумов и максимумов. Это ориентир, без гарантии результата.
-              </p>
-            </details>
-          </section>
+              </strong>
+              <span className="plan-breakdown">
+                {o.scores.map((x, i) => (
+                  <span key={rows[i].code} title={rows[i].title}>
+                    <small>{shortNames[rows[i].code] ?? rows[i].title}</small>
+                    <b>{x}</b>
+                  </span>
+                ))}
+              </span>
+              {personal && j === 0 && (
+                <small>Рекомендуем по твоим баллам</small>
+              )}
+            </button>
+          ))}
+          {!personal && (
+            <button
+              className="plan-suggestion"
+              type="button"
+              onClick={() => {
+                firstMissing.current?.focus({ preventScroll: true });
+                firstMissing.current?.scrollIntoView({ block: "center" });
+              }}
+            >
+              <NotebookPen size={20} />
+              <span>
+                Подобрать по моим баллам
+                <small>Добавь результаты пробника</small>
+              </span>
+              <ArrowRight size={17} />
+            </button>
+          )}
+          {options.length === 1 && (
+            <small>При этих ограничениях варианты совпадают.</small>
+          )}
         </aside>
       </div>
-      <div className="panel plan-save">
+      <section className="panel inset plan-results">
+        <h2>
+          <NotebookPen />
+          Мои результаты
+        </h2>
+        <p className="subtle">
+          Введи баллы последнего пробника по пяти предметам, чтобы получить
+          рекомендацию. Статистика не изменится.
+        </p>
+        <div className="plan-fields">
+          {rows.map((r, i) => (
+            <label className="plan-baseline" key={r.code}>
+              <SubjectIcon code={r.code} />
+              <span>
+                {r.title}
+                <small>
+                  {p.manual[i] !== null
+                    ? "Вручную"
+                    : estimates[i]
+                      ? "Среднее за " + r.samples.length + " пробн."
+                      : "До " + r.max + " баллов"}
+                </small>
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={r.max}
+                ref={i === current.indexOf(null) ? firstMissing : undefined}
+                aria-label={"Результат · " + r.title}
+                placeholder={String(estimates[i]?.avg ?? "—")}
+                value={p.manual[i] ?? ""}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  set({
+                    ...draft,
+                    manual: p.manual.map((v, k) =>
+                      k !== i
+                        ? v
+                        : value === ""
+                          ? null
+                          : clamp(Math.round(+value), 0, r.max),
+                    ),
+                  });
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        <details>
+          <summary>
+            Как считаем рекомендацию <ChevronDown size={16} />
+          </summary>
+          <p>
+            Предлагаем распределение с меньшими изменениями от текущих баллов.
+            Учитываем запас до максимума. Для автоматических оценок учитываем
+            также разброс и динамику. Замки остаются в силе.
+          </p>
+          <p>
+            После 3 независимых полных пробников по предмету за 90 дней
+            используем среднее последних 5. Введённый балл заменяет среднее. При
+            автоматических оценках по всем предметам показываем сумму минимумов
+            и максимумов. Это ориентир, без гарантии результата.
+          </p>
+        </details>
+      </section>
+      <div
+        className={editing ? "panel plan-save is-editing" : "panel plan-save"}
+      >
+        <div className="plan-status">
+          {dirty ? <Target size={20} /> : <CheckCircle2 size={20} />}
+          <strong>Цель · {draft.target} / 140</strong>
+          {editing && valid && <small>Есть несохранённые изменения</small>}
+        </div>
         {error && <span role="alert">{error}</span>}
         {drift ? (
           <button
@@ -425,6 +523,7 @@ export function Planner({ state, update, toast, refresh }: PageProps) {
           disabled={busy || !valid || !dirty || drift}
           onClick={() => void save()}
         >
+          {dirty ? <Save size={17} /> : <Check size={17} />}
           {busy ? "Сохранение…" : dirty ? "Сохранить план" : "План сохранён"}
         </button>
       </div>

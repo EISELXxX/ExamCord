@@ -67,7 +67,7 @@
   background: color-mix(in srgb, var(--tint) 6%, var(--surface));
 }
 .history-period[aria-current] { box-shadow: inset 0 0 0 1px var(--tint); }
-.history-period > svg {
+.history-period > .section-check {
   position: absolute;
   right: 10px;
   top: 9px;
@@ -92,7 +92,7 @@
     align-items: stretch;
   }
   .history-period img { width: 100%; height: clamp(55px,19cqw,94px); }
-  .history-period > svg {
+  .history-period > .section-check {
     background: var(--surface);
     border-radius: 50%;
     top: 16px;
@@ -107,7 +107,7 @@
   .history-index { grid-template-columns: 1fr; }
   .history-period { flex-direction: row; align-items: center; }
   .history-period img { width: 54px; height: 65px; }
-  .history-period > svg { display: none; }
+  .history-period > .section-check { display: none; }
 }
 
 /* Keep the first topic within reach on phones, even with six periods. */

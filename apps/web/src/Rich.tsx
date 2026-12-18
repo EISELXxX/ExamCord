@@ -1,20 +1,84 @@
 import { describesCellAnchors, spreadsheetText } from "./spreadsheetText";
 import { BoardLab, RadixLab, LessonParagraph } from "./LessonLab";
 import { createPortal } from "react-dom";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { diagramText, StudyFigure } from "./StudyFigure";
 import { ru as t } from "./learning.ru";
-import { ListTree, ChevronDown, Maximize2 } from "lucide-react";
+import { ListTree, ChevronDown, Maximize2, Check, Copy, Rows3, Table2 } from "lucide-react";
 import type { Topic } from "./api";
 import { HistoryBlock } from "./HistoryNotes";
 
 type RichProps = {
   text: string;
+  reader?: boolean;
   chapters?: string[];
   start?: number;
   solution?: boolean;
   credits?: Topic["imageCredits"];
 };
+
+function CopyCode({ source }: { source: string }) {
+  const [status, setStatus] = useState<"copy" | "copied" | "manual">("copy");
+  return (
+    <button
+      type="button"
+      className="info-copy"
+      title={t.reader[status]}
+      aria-label={t.reader[status]}
+      onBlur={() => setStatus("copy")}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(source.trimEnd());
+          setStatus("copied");
+        } catch {
+          setStatus("manual");
+        }
+      }}
+    >
+      {status === "copied" ? <Check size={16} /> : <Copy size={16} />}
+      <span role="status">{status !== "copy" && t.reader[status]}</span>
+    </button>
+  );
+}
+
+function ReaderTable({ children }: { children?: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [stacked, setStacked] = useState(false);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const viewport = frame.current!;
+    const table = viewport.querySelector("table")!;
+    const labels = Array.from(table.querySelectorAll("thead th"), th => th.textContent);
+    if (!table.tBodies.length || !labels.length || labels.some(label => !label?.trim())) return;
+    if (stacked) {
+      viewport.scrollLeft = 0;
+      for (const row of table.tBodies[0].rows) {
+        for (const cell of row.cells) cell.dataset.label = labels[cell.cellIndex] ?? "";
+      }
+      return;
+    }
+    const observer = new ResizeObserver(() => setWide(viewport.scrollWidth > viewport.clientWidth + 1));
+    observer.observe(viewport);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, [stacked, children]);
+  return (
+    <div className="ir-grid" data-rows={stacked}>
+      {(wide || stacked) && (
+        <div className="ir-table-options">
+          <span>{!stacked && t.reader.swipe}</span>
+          <button type="button" onClick={() => setStacked(!stacked)}>
+            {stacked ? <Table2 size={15} aria-hidden /> : <Rows3 size={15} aria-hidden />}
+            {stacked ? t.reader.columns : t.reader.rows}
+          </button>
+        </div>
+      )}
+      <div className="lr-table" ref={frame} tabIndex={wide && !stacked ? 0 : undefined}>
+        <table>{children}</table>
+      </div>
+    </div>
+  );
+}
 
 function StudyImage({ src, alt, credit }: {
   src: string;
@@ -109,9 +173,9 @@ const Markdown = lazy(async () => {
     import("katex/dist/katex.min.css"),
   ]);
   return {
-    default: function Rich({ text, chapters, start, solution, credits }: RichProps) {
+    default: function Rich({ text, chapters, start, solution, credits, reader }: RichProps) {
       const subsections =
-        start !== undefined && !chapters
+        !reader && start !== undefined && !chapters
           ? Array.from(text.matchAll(/^### (.+)$/gm), (match) => match[1])
           : [];
       return (
@@ -153,10 +217,15 @@ const Markdown = lazy(async () => {
                     return <HistoryBlock source={code.children[0].value} fallback={children} />;
                   if (lang === "orbit-board") return <BoardLab />;
                   if (lang === "orbit-radix") return <RadixLab />;
-                  if (["python", "sql", "html", "css"].includes(lang))
+                  if (["python", "sql", "html", "css"].includes(lang) || (reader && lang === "javascript"))
                     return (
                       <div className="learn-code">
-                        <div>{lang}</div>
+                        <div>
+                          {lang}
+                          {reader && code.children[0]?.type === "text" && (
+                            <CopyCode source={code.children[0].value} />
+                          )}
+                        </div>
                         <pre>{children}</pre>
                       </div>
                     );
@@ -175,7 +244,7 @@ const Markdown = lazy(async () => {
                 ) : (
                   <span>{alt}</span>
                 ),
-              table: ({ children }) => (
+              table: reader ? ReaderTable : ({ children }) => (
                 <div className="lr-table">
                   <table>{children}</table>
                 </div>
@@ -190,7 +259,7 @@ const Markdown = lazy(async () => {
   };
 });
 
-export function Rich({ text, chapters, start, solution, credits }: RichProps) {
+export function Rich({ text, chapters, start, solution, credits, reader }: RichProps) {
   if (!text) return null;
   const fallback = credits?.length ? <div className="history-placeholder" aria-busy="true" /> :
     <span className="lr-plain">{diagramText(text)}</span>;
@@ -201,7 +270,7 @@ export function Rich({ text, chapters, start, solution, credits }: RichProps) {
     >
       {/[#*$_\x60~\[\]|\n]/.test(text) ? (
         <Suspense fallback={fallback}>
-          <Markdown solution={solution} text={text} chapters={chapters} start={start} credits={credits} />
+          <Markdown reader={reader} solution={solution} text={text} chapters={chapters} start={start} credits={credits} />
         </Suspense>
       ) : (
         fallback

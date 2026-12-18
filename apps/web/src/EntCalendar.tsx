@@ -1,4 +1,4 @@
-import { CalendarDays, ArrowUpRight } from "lucide-react";
+import { CalendarDays, ChevronDown, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 
 const seasons = [
@@ -16,8 +16,9 @@ export function EntCalendar() {
   return (
     <details className="panel ent-season">
       <summary>
-        <CalendarDays size={21} /> Календарь ЕНТ 2027{" "}
-        <small>5 попыток · 2 на грант</small>
+        <span className="plan-tool-icon"><CalendarDays size={21} /></span>
+        <span>Календарь ЕНТ 2027<small>5 попыток · 2 на грант</small></span>
+        <ChevronDown size={18} />
       </summary>
       <div className="season-switch">
         {seasons.map(([name], i) => (

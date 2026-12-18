@@ -75,7 +75,8 @@ def review_for(scope, prior):
 
 def pool(scope):
     return Question.objects.filter(topic__in=scope.topics(), published=True,
-                                   mode='quiz', kind='single', context='').select_related('topic')
+                                   mode='quiz', kind='single', context='').exclude(
+                                       family__startswith='KZH-DATES-').select_related('topic')
 
 
 @post

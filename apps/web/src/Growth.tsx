@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Flame, Pin, Trophy, ChartNoAxesCombined, ArrowRight, LockKeyhole } from 'lucide-react'
+import { Flame, Pin, Trophy, ChartNoAxesCombined, ArrowRight, LockKeyhole, ChevronDown } from 'lucide-react'
 import type { State } from './api'
 import { awards, collections, Emblem, rarities, unlocked, Shelf } from './Awards'
 import { useShowcase } from './Social'
@@ -111,8 +111,9 @@ export function Forecast({ data }: { data: PlannerData }) {
   return (
     <details className="panel inset xp-help forecast">
       <summary>
-        <ChartNoAxesCombined /> Прогноз ЕНТ{' '}
-        <b>{ready === 5 ? total + ' / 140' : ready + ' из 5 предметов'}</b>
+        <span className="plan-tool-icon"><ChartNoAxesCombined size={21} /></span>
+        <span>Прогноз ЕНТ<small>{ready === 5 ? total + ' / 140' : 'Предметы · ' + ready + ' из 5'}</small></span>
+        <ChevronDown size={18} />
       </summary>
       {ready === 5 ? (
         <p>

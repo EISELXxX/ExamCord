@@ -57,13 +57,17 @@ def definitions(topics, *, summary=False):
     pool, candidates = defaultdict(list), defaultdict(list)
     seen, texts = set(), set()
     bank = Question.objects.filter(topic_id__in=topics, published=True, mode__in=("quiz", "test")).order_by("pk")
-    if summary:
+    if summary and all(t.subject_id == HISTORY for t in topics.values()):
+        bank = bank.only("topic_id", "mode", "family")
+    elif summary:
         bank = bank.only("topic_id", "mode", "kind", "context", "text", "family", "skill_id")
     else:
         bank = bank.select_related("skill")
     for q in bank:
         q.topic = topics[q.topic_id]
         pool[q.topic_id, q.mode].append(q)
+        if q.topic.subject_id == HISTORY:
+            continue
         # Preserve the original mini selection, including its deduplication order.
         text = " ".join((q.context + " " + q.text).casefold().split())
         if q.family not in seen and text not in texts:
@@ -82,7 +86,18 @@ def definitions(topics, *, summary=False):
         reserved = {q.pk for q in mini}
     for (pk, mode), items in pool.items():
         practice = [q for q in items if q.pk not in reserved]
-        if topics[pk].subject_id == HISTORY:
+        if topics[pk].subject_id == HISTORY and topics[pk].code.startswith("KZH-"):
+            # Stable slots keep the two passages together and keep cross-topic dates separate.
+            letter, count, size = ("Q", 6, 5) if mode == "quiz" else ("T", 3, 20)
+            lookup = {q.family: q for q in practice}
+            batches = []
+            for number in range(1, count + 1):
+                prefix = f"{topics[pk].code}-{letter}{number:02}-"
+                keys = [prefix + f"{n:02}" for n in range(1, size + 1)]
+                if not all(key in lookup for key in keys):
+                    break  # form sizes use consecutive indices
+                batches.append([lookup[key] for key in keys])
+        elif topics[pk].subject_id == HISTORY:
             # History V2 is published in authored form order.
             size = 5 if mode == "quiz" else 20
             batches = [practice[j:j + size] for j in range(0, len(practice), size)]

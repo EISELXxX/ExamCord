@@ -1,3 +1,5 @@
+import json
+
 from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase
 
@@ -19,6 +21,31 @@ BODY = """## Цикл
 
 
 class LessonParserTests(SimpleTestCase):
+    def test_excel_and_formula_examples(self):
+        excel = dict(language="Excel", name="СУММ / SUM", group="Итоги", syntax="=СУММ(…)",
+                     meaning="Сумма", example="=СУММ(3;4)", english="=SUM(3,4)", result="7")
+        formula = dict(language="Формулы", name="Время", group="Сети", syntax="t = I/v",
+                       meaning="Время передачи", example="16 / 8", result="2 с")
+        data = lesson_data(BODY + "\n".join(":::reference " + json.dumps(r) for r in (excel, formula)))
+        self.assertEqual(data["references"], [excel, formula])
+        for bad in (dict(excel, english=42), dict(formula, english="bad")):
+            with self.assertRaises(ValidationError):
+                lesson_data(BODY + ":::reference " + json.dumps(bad))
+
+    def test_references_are_separate_from_notes_and_practice(self):
+        row = dict(language="Python", group="Символы", name="ord", syntax="ord(c)",
+                   meaning="Номер символа", example="ord('A')", result="65")
+        line = ":::reference " + json.dumps(row)
+        data = lesson_data(BODY + line)
+        self.assertEqual(data.pop("references"), [row])
+        self.assertEqual(data, lesson_data(BODY))
+        fenced = "```text\n" + line + "\n```"
+        self.assertEqual(lesson_data(fenced)["body"], fenced)
+        for bad in ["{", "[]", json.dumps(dict(row, example=" ")), json.dumps(dict(row, tip=2)),
+                    json.dumps(dict(row, language="other")), json.dumps(row)+"\n"+line]:
+            with self.subTest(bad=bad), self.assertRaises(ValidationError):
+                lesson_data(BODY + ":::reference " + bad)
+
     def test_markdown_and_entries(self):
         data = lesson_data(BODY)
         self.assertEqual(data["body"], "## Цикл\n**Правило**")

@@ -1,5 +1,7 @@
 import {Coach} from './Growth'
-import { HistoryPeriods } from './HistoryNotes'
+import { SubjectSections } from './HistoryNotes'
+import { ReferenceLauncher } from './InfoReference'
+import { HistoryDates } from './HistoryPractice'
 import {PlanLink} from './EntPlanner'
 import { SpaceHome, SubjectIcon, spaceStatus } from './Subjects'
 import { stale, selectedSpace, type SubjectChoice } from './api'
@@ -45,7 +47,7 @@ import {
   appKey,
   dateKey,
   fmt,
-  historyExcerpt,
+  lessonExcerpt,
   historyNotesOnly,
   lessonChapters,
   matchTopic,
@@ -336,7 +338,7 @@ export function Home(p: ScreenProps) {
       <PlanLink state={state}/>
 
       <Resume state={state} />
-      {historyNotesOnly(state.topics) ? <HistoryPeriods state={state} /> : (!space || amount > 0) && (
+      {state.user?.course?.subject === 'kazakhstan-history' && state.topics.length > 0 ? <SubjectSections state={state} /> : (!space || amount > 0) && (
         <section>
           <h2 className="group-heading">{t.quick}</h2>
           <div className="shortcuts">
@@ -450,8 +452,10 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
     [filter, setFilter] = useState(0)
   const [params, setParams] = useSearchParams()
   const history = state.user?.course?.subject === 'kazakhstan-history'
-  const selected = history && !savedOnly && state.topics.some(t => t.section === params.get('period'))
-    ? params.get('period') || '' : ''
+  const info = state.user?.course?.subject === 'informatics'
+  const grouped = (history || info) && !savedOnly
+  const section = params.get(history ? 'period' : 'section')
+  const selected = grouped && section && state.topics.some(t => t.section === section) ? section : ''
   const topics = state.topics.filter((item) => !savedOnly || state.saved.includes(item.id))
   const visible = topics.filter(
     (item) => (!selected || item.section === selected) && matchTopic(item, query)
@@ -467,7 +471,7 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
     }
   }
   return (
-    <div className={history && !savedOnly ? 'page-flow history-catalog' : 'page-flow'}>
+    <div className={grouped ? 'page-flow history-catalog' : 'page-flow'}>
       {!savedOnly && (
         <div className="panel course-heading">
           <span className="tile">{selectedTitle(state) ? <BookOpen /> : <CodeXml />}</span>
@@ -489,7 +493,9 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
         </div>
       )}
       {!savedOnly && <Resume state={state} />}
-      {history && !savedOnly && topics.length > 0 && <HistoryPeriods state={state} selected={selected} />}
+      {info && !savedOnly && <ReferenceLauncher topics={state.topics} />}
+      {history && !savedOnly && !selected && !query && <HistoryDates state={state} />}
+      {grouped && topics.length > 0 && <SubjectSections state={state} info={info} selected={selected} />}
       {topics.length === 0 ? (
         <Empty
           icon={savedOnly ? <Bookmark /> : <BookOpen />}
@@ -511,13 +517,13 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
       ) : (
         <>
           <div className="series-head">
-            <h2>{history ? lesson.historyNotes : t.syllabus}</h2>
+            <h2>{history ? lesson.historyNotes : info ? lesson.infoNotes : t.syllabus}</h2>
             <div className="searchbox">
               <Search size={18} />
               <input
                 value={query}
-                aria-label={history ? lesson.topicSearch : t.search}
-                placeholder={history ? lesson.topicSearch : t.search}
+                aria-label={history ? lesson.topicSearch : info ? lesson.infoSearch : t.search}
+                placeholder={history ? lesson.topicSearch : info ? lesson.infoSearch : t.search}
                 onChange={(e) => search(e.target.value)}
               />
               {query && (
@@ -540,7 +546,7 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
               {visible
                 .filter((topic) => topic.section === section)
                 .map((topic) => {
-                  const excerpt = historyExcerpt(topic, query)
+                  const excerpt = lessonExcerpt(topic, query)
                   return (
                   <div key={topic.id} className="item">
                     <Link to={'/lesson/' + topic.id}>
@@ -568,10 +574,14 @@ export function Catalog(p: ScreenProps & { savedOnly?: boolean }) {
                               {lesson.cardCount(topic.cards.length)}
                             </span>
                           )}
+                          {history && !!topic.forms?.quiz.length && (
+                            <span><Clock3 aria-hidden />{t.historyQuizCount(topic.forms.quiz.length)}</span>
+                          )}
                           {topic.testCount > 0 && (
                             <span>
                               <ListChecks aria-hidden />
-                              {topic.forms?'Тесты · '+topic.forms.test.length+' · заданий '+topic.testCount:lesson.testSize(Math.min(10, topic.testCount))}
+                              {history && topic.forms ? t.historyTestCount(topic.forms.test.length) :
+                                topic.forms?'Тесты · '+topic.forms.test.length+' · заданий '+topic.testCount:lesson.testSize(Math.min(10, topic.testCount))}
                             </span>
                           )}
                         </span>
@@ -646,7 +656,7 @@ export function Exam(p: PageProps) {
         <div className="exam-head">
           <div>
             <span className="eyebrow">{history ? t.historyLead : t.examLead}</span>
-            <h1>{history ? t.ancient : t.subject}</h1>
+            <h1>{history ? t.historyExam : t.subject}</h1>
           </div>
           <OrbitArt src="/clock.webp" />
         </div>
@@ -677,6 +687,7 @@ export function Exam(p: PageProps) {
           </button>
         </div>
       </div>
+      {history && <HistoryDates state={state} />}
       <div className="home-grid exam-info">
         <section className="panel">
           <h2>{t.examGuide}</h2>

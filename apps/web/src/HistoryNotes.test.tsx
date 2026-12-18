@@ -2,9 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { expect, it } from 'vitest'
 import { type Topic, blank } from './api'
-import { HistoryBlock, HistoryPeriods, periodPath } from './HistoryNotes'
+import { HistoryBlock, SubjectSections, periodPath } from './HistoryNotes'
 import { LessonPage } from './Learning'
-import { historyExcerpt, historyNotesOnly, matchTopic } from './logic'
+import { lessonExcerpt, historyNotesOnly, matchTopic } from './logic'
 
 const topic: Topic = {
   id: 11,
@@ -23,7 +23,7 @@ const topic: Topic = {
 
 it('finds dates, terms and captions without matching URLs, digests or block labels', () => {
   for (const query of ['568', 'Шелк', 'МОЗАИКА', '603-704', 'византия']) expect(matchTopic(topic, query)).toBe(true)
-  expect(historyExcerpt(topic, 'виза')?.match).toBe('Виза')
+  expect(lessonExcerpt(topic, 'виза')?.match).toBe('Виза')
   for (const query of ['abcde', 'time', 'history', 'media']) expect(matchTopic(topic, query)).toBe(false)
   expect(matchTopic({ ...topic, subject: 'informatics' }, 'Византия')).toBe(false)
 })
@@ -49,10 +49,28 @@ it('only changes the reading experience for history without practice', () => {
   expect(html).not.toContain('Квизы')
   expect(html).not.toContain('/play/')
   expect(html).not.toContain('/cards/')
-  const nav = renderToStaticMarkup(<MemoryRouter><HistoryPeriods state={state} /></MemoryRouter>)
+  const nav = renderToStaticMarkup(<MemoryRouter><SubjectSections state={state} /></MemoryRouter>)
   expect(nav).toContain(periodPath(topic.section))
   expect(nav).toContain('Прочитано 1 из 1')
   expect(nav).toContain('Прочитано 0 из 1')
+})
+
+it('shows informatics sections with covers and searches readable diagram steps only', () => {
+  const info = {
+    ...topic, subject: 'informatics', section: 'Системы', code: 'computer-devices',
+    body: '## Память\nБыстрый кэш\n```orbit\n' +
+      '{"title":"Чтение","rows":[["ОЗУ"]],"links":[],"steps":[{"mark":[0],"note":"Выборка команды"}]}\n```',
+  }
+  expect(lessonExcerpt(info, 'кэш')?.match).toBe('кэш')
+  expect(matchTopic(info, 'выборка')).toBe(true)
+  expect(matchTopic(info, 'mark')).toBe(false)
+  const nav = renderToStaticMarkup(
+    <MemoryRouter><SubjectSections info state={{ ...blank, topics: [info] }} selected={info.section} /></MemoryRouter>,
+  )
+  expect(nav).toContain('Разделы информатики')
+  expect(nav).toContain('section-art')
+  expect(nav).toContain('aria-current="page"')
+  expect(nav).not.toContain('период')
 })
 
 it('preserves every timeline step, escapes text and falls back if the data is incomplete', () => {

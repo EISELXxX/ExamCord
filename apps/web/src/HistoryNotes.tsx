@@ -3,19 +3,28 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { State, Topic } from './api'
 import { ru as t } from './learning.ru'
+import { SectionArt } from './SectionArt'
 import './history.css'
+import './informatics.css'
 
 export function periodPath(section: string) {
   return section ? '/learn?period=' + encodeURIComponent(section) : '/learn'
 }
 
-export function HistoryPeriods({ state, selected = '' }: { state: State; selected?: string }) {
+export function sectionPath(section: string) {
+  return section ? '/learn?section=' + encodeURIComponent(section) : '/learn'
+}
+
+export function SubjectSections({ state, selected = '', info = false }: {
+  state: State; selected?: string; info?: boolean
+}) {
+  const title = info ? t.infoSections : t.periods
   const sections = [...new Set(state.topics.map(t => t.section))]
   return (
-    <nav className="history-periods" aria-label={t.periods}>
+    <nav className={info ? "history-periods info-sections" : "history-periods"} aria-label={title}>
       <div className="section-head">
-        <h2>{t.periods}</h2>
-        <Link to="/learn" className="text-link">{t.allPeriods}<ChevronRight size={16} /></Link>
+        <h2>{title}</h2>
+        <Link to="/learn" className="text-link">{info ? t.allSections : t.allPeriods}<ChevronRight size={16} /></Link>
       </div>
       <div className="history-index">
         {sections.map((section, i) => {
@@ -26,18 +35,18 @@ export function HistoryPeriods({ state, selected = '' }: { state: State; selecte
           const active = selected === section
           return (
             <Link
-              to={periodPath(active ? '' : section)}
+              to={active ? '/learn' : info ? sectionPath(section) : periodPath(section)}
               className="panel history-period"
               aria-current={active ? 'page' : undefined}
               key={section}
             >
-              {cover && <img src={cover.image} alt="" width="66" height="78" loading="lazy" />}
+              {info ? <SectionArt code={entries[0].code} /> : cover && <img src={cover.image} alt="" width="66" height="78" loading="lazy" />}
               <div>
                 <small>{String(i + 1).padStart(2, '0')} · {t.thematicTopics(entries.length)}</small>
                 <strong>{section}</strong>
                 <span>{t.historyReadCount(done, entries.length)}</span>
               </div>
-              {active && <Check size={15} aria-hidden />}
+              {active && <Check className="section-check" size={15} aria-hidden />}
             </Link>
           )
         })}
@@ -46,11 +55,13 @@ export function HistoryPeriods({ state, selected = '' }: { state: State; selecte
   )
 }
 
-export function HistorySiblings({ topic, state }: { topic: Topic; state: State }) {
+export function SectionSiblings({ topic, state }: { topic: Topic; state: State }) {
+  const info = topic.subject === 'informatics'
   const items = state.topics.filter(v => v.subject === topic.subject && v.section === topic.section)
+  if (info && items.length < 2) return null
   return (
     <aside className="panel history-siblings">
-      <h2>{t.inPeriod}</h2>
+      <h2>{info ? t.inSection : t.inPeriod}</h2>
       <nav aria-label={topic.section}>
         {items.map((item, i) => (
           <Link to={'/lesson/' + item.id} key={item.id} aria-current={item.id === topic.id ? 'page' : undefined}>
@@ -61,15 +72,18 @@ export function HistorySiblings({ topic, state }: { topic: Topic; state: State }
           </Link>
         ))}
       </nav>
-      <Link to="/learn" className="text-link">{t.allPeriods}<ChevronRight size={16} /></Link>
+      <Link to="/learn" className="text-link">{info ? t.allSections : t.allPeriods}<ChevronRight size={16} /></Link>
     </aside>
   )
 }
 
-export function HistoryNeighbors({ topic, topics }: { topic: Topic; topics: Topic[] }) {
+export function TopicNeighbors({ topic, topics }: { topic: Topic; topics: Topic[] }) {
+  topics = topics.filter(item => item.subject === topic.subject)
   const current = topics.findIndex(v => v.id === topic.id)
+  if (current < 0) return null
   const prev = topics[current - 1]
   const next = topics[current + 1]
+  if (!prev && !next) return null
   return (
     <nav className="history-neighbors" aria-label={t.lessonNav}>
       {prev && (

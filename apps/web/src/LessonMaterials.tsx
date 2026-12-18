@@ -13,6 +13,7 @@ import { ru as t } from "./learning.ru";
 import { Rich } from "./Rich";
 import { diagramText } from "./StudyFigure";
 import { lessonChapters } from "./logic";
+import { InfoReader } from "./InfoReader";
 
 type View = "lesson" | "exercises" | "books";
 
@@ -78,13 +79,17 @@ function Books({ rows, external }: { rows: NonNullable<Topic["books"]>; external
 
 export function LessonMaterials({
   topic,
+  bank,
+  startPractice,
   children,
 }: {
   topic: Topic;
+  bank?: ReactNode;
+  startPractice?: boolean;
   children: ReactNode;
 }) {
   const { body, exercises = [], books = [] } = topic;
-  const [view, setView] = useState<View>("lesson");
+  const [view, setView] = useState<View>(bank && startPractice ? "exercises" : "lesson");
   const [chapter, setChapter] = useState("");
   const chapters = lessonChapters(topic);
   const parts = body?.split(/^## /m) ?? [];
@@ -93,6 +98,7 @@ export function LessonMaterials({
     parts.length === chapters.length + 1 &&
     chapters.every((name, i) => parts[i + 1].split("\n")[0].trim() === name);
   const selected = aligned ? chapters.indexOf(chapter) : -1;
+  const info = topic.subject === "informatics" && aligned;
   const text = selected < 0 ? body : "## " + parts[selected + 1];
   const illustrations = topic.imageCredits?.filter(credit => selected < 0 || text?.includes(credit.image)) ?? [];
   const tasks =
@@ -103,13 +109,14 @@ export function LessonMaterials({
     selected < 0 ? books : books.filter((row) => row.chapter === chapter);
   const picker = useRef<HTMLSelectElement>(null);
   const practice = useRef<HTMLButtonElement>(null);
+  const practiceCount = tasks.length + (bank ? topic.quizCount + topic.testCount : 0);
   const materials = [
     { id: "lesson", label: t.lesson, icon: BookOpen, count: 0 },
     {
       id: "exercises",
-      label: t.exercises,
+      label: bank ? t.practice : t.exercises,
       icon: PencilLine,
-      count: tasks.length,
+      count: practiceCount,
     },
     {
       id: "books",
@@ -128,7 +135,7 @@ export function LessonMaterials({
   );
   return (
     <>
-      {aligned && (
+      {aligned && !(info && view === "lesson") && !(bank && view === "exercises") && (
         <label className="lesson-picker">
           <span>{t.subtopic}</span>
           <select
@@ -155,7 +162,7 @@ export function LessonMaterials({
           </select>
         </label>
       )}
-      {(books.length > 0 || exercises.length > 0) && (
+      {(books.length > 0 || exercises.length > 0 || bank) && (
         <nav aria-label={t.lessonNav} className="lesson-switch">
           {materials.map(({ id, label, icon: Icon, count }) =>
             id === "lesson" || count ? (
@@ -176,20 +183,29 @@ export function LessonMaterials({
       )}
       {view === "lesson" && (
         <>
-          {body && (
+          {body && !info && (
             <small className="lesson-time">
               <Clock3 size={14} aria-hidden />
               {t.readingTime(minutes)}
             </small>
           )}
-          <Rich
+          {info ? (
+            <InfoReader
+              topic={topic}
+              chapters={chapters}
+              selected={selected}
+              choose={setChapter}
+              text={text || t.noLesson}
+              minutes={minutes}
+            />
+          ) : <Rich
             start={selected < 0 ? 0 : selected}
             key={chapter}
             text={text || t.noLesson}
             credits={topic.imageCredits}
             chapters={selected < 0 ? chapters : undefined}
-          />
-          {tasks.length > 0 && (
+          />}
+          {practiceCount > 0 && (
             <button
               type="button"
               className="lesson-next"
@@ -206,7 +222,8 @@ export function LessonMaterials({
           {selected < 0 && children}
         </>
       )}
-      {view === "exercises" && <Exercises key={chapter} rows={tasks} />}
+      {view === "exercises" && bank}
+      {view === "exercises" && tasks.length > 0 && <Exercises key={chapter} rows={tasks} />}
       {view === "books" && <Books key={chapter} rows={sources} external={topic.subject !== "informatics"} />}
       {(view === "books" || view === "lesson") && illustrations.length > 0 && (
         <details className="study-sources">
@@ -230,13 +247,19 @@ export function LessonMaterials({
           ))}
         </details>
       )}
-      {selected >= 0 && (
+      {selected >= 0 && !(bank && view === "exercises") && (
         <button
           type="button"
           className="lesson-next"
           onClick={() => {
             setChapter(chapters[selected + 1] ?? "");
             setView("lesson");
+            if (info) {
+              const top = document.querySelector<HTMLElement>(".info-reading .lesson-switch button");
+              top?.focus({ preventScroll: true });
+              top?.scrollIntoView({ block: "start" });
+              return;
+            }
             picker.current?.focus({ preventScroll: true });
             picker.current?.scrollIntoView({ block: "center" });
           }}

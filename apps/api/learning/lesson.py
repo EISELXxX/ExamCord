@@ -1,4 +1,5 @@
 """Optional student-facing blocks in the versioned Markdown of a topic."""
+import json
 import re
 from urllib.parse import urlsplit
 
@@ -23,6 +24,23 @@ def _book(line):
     raise ValidationError("Для учебника нужны страницы PDF по возрастанию, HTTPS-адрес PDF и название.")
 
 
+def _reference(source):
+    """One searchable example. Code is plain text, never HTML or executable input."""
+    fields = {"language", "group", "name", "syntax", "meaning", "example", "result"}
+    try:
+        row = json.loads(source)
+    except (ValueError, RecursionError):
+        row = None
+    optional = {"tip"}
+    if isinstance(row, dict) and row.get("language") == "Excel":
+        optional.update(("english", "dataset"))
+    if (not isinstance(row, dict) or not fields <= set(row) <= fields | optional
+            or any(not isinstance(v, str) or not v.strip() or len(v) > 600 for v in row.values())
+            or row["language"] not in ("Python", "SQL", "HTML", "CSS", "JavaScript", "PHP", "Excel", "Формулы")):
+        raise ValidationError("Проверьте язык, название, группу, синтаксис, пояснение, пример и результат в шпаргалке.")
+    return row
+
+
 def lesson_data(markdown):
     """Separate exercise solutions and bibliography without changing C2/C3 revision hashes."""
     if not isinstance(markdown, str):
@@ -30,6 +48,7 @@ def lesson_data(markdown):
     if ":::" not in markdown:
         return {"body": markdown, "exercises": [], "books": []}
     body, books, exercises = [], [], []
+    references = {}
     chapter = ""
     current = None
     fence = ""
@@ -43,7 +62,13 @@ def lesson_data(markdown):
             chapter = line[3:].strip()
         elif line.startswith(":::"):
             line = line.rstrip()
-            if current is None and line.startswith(":::book "):
+            if current is None and line.startswith(":::reference "):
+                row = _reference(line.removeprefix(":::reference "))
+                key = row["language"], row["name"].strip().casefold()
+                if key in references:
+                    raise ValidationError("Запись в шпаргалке повторяется.")
+                references[key] = row
+            elif current is None and line.startswith(":::book "):
                 books.append({**_book(line), "chapter": chapter})
             elif current is None and line.startswith(":::exercise "):
                 current = dict(title=line.removeprefix(":::exercise ").strip(), prompt=[], solution=[])
@@ -67,9 +92,12 @@ def lesson_data(markdown):
     if current:
         raise ValidationError("Завершите задание строкой ::: после разбора.")
     text = "\n".join(body).strip()
-    if (books or exercises) and not text:
+    if (books or exercises or references) and not text:
         raise ValidationError("Добавьте сам конспект перед заданиями и учебниками.")
-    return {"body": text, "exercises": exercises, "books": books}
+    result = {"body": text, "exercises": exercises, "books": books}
+    if references:
+        result["references"] = list(references.values())
+    return result
 
 
 def student_lesson(markdown):

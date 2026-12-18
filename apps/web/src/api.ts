@@ -1,4 +1,16 @@
 import { bind, capture, currentCourse, cookieValue, pendingLogout, tag } from './session'
+export type ReferenceEntry = {
+  language: 'Python' | 'SQL' | 'HTML' | 'CSS' | 'JavaScript' | 'PHP' | 'Excel' | 'Формулы'
+  english?: string
+  dataset?: string
+  group: string
+  name: string
+  syntax: string
+  meaning: string
+  example: string
+  result: string
+  tip?: string
+}
 export type Topic = {
   id: number
   code: string
@@ -20,6 +32,7 @@ export type Topic = {
     cover?: boolean
   }[]
   exercises?: { title: string; chapter: string; prompt: string; solution: string }[]
+  references?: ReferenceEntry[]
   books?: { title: string; chapter: string; first: number; last: number; href: string }[]
   cards: { id: number; front: string; back: string; revision?: number }[]
   forms?: {quiz:number[];test:number[]}
@@ -98,6 +111,7 @@ type Profile = {
   course: { subject: string; expiresAt: string | null } | null
 }
 export type State = {
+  historyDateForms?: number[]
   evidence?: {topic:number;n:number;percent:number;error:number|null}[]
   dailyLimit?: number
   introduced?: number

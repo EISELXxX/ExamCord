@@ -64,6 +64,7 @@ export function StudyFigure({ source }: { source: string }) {
 
 function Figure({ data: { rows, sketch, links, title, steps } }: { data: Diagram }) {
   const [index, move] = useState(0)
+  const [expanded, expand] = useState(false)
   const id = useId()
   const { mark, note } = steps[index]
   const cells = rows.flatMap((row, i) => row.map((text, j) => ({
@@ -118,6 +119,20 @@ function Figure({ data: { rows, sketch, links, title, steps } }: { data: Diagram
         </div>}
         <div aria-live="polite" aria-atomic="true">{note}</div>
       </div>
+      {steps.length > 1 && (
+        <details className="figure-steps" onToggle={event => expand(event.currentTarget.open)}>
+          <summary>{t.stepsLabel}</summary>
+          {expanded && <ol>
+            {steps.map((step, n) => (
+              <li key={n}>
+                <button type="button" aria-current={n === index ? 'step' : undefined} onClick={() => move(n)}>
+                  <span>{String(n + 1).padStart(2, '0')}</span>{step.note}
+                </button>
+              </li>
+            ))}
+          </ol>}
+        </details>
+      )}
     </figure>
   )
 }

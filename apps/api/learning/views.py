@@ -170,6 +170,7 @@ def state_for(request):
         **daily.daily(user, scope, topics, timezone.now()),
         "read": [s.topic_id for s in tracked if s.read],
         "saved": [s.topic_id for s in tracked if s.saved],
+        "historyDateForms": list(thematic.date_forms(scope, summary=True)),
         "examReady": (thematic.ready(scope) if scope.subject == HISTORY
                       else full_exam and exam.ready(scope, exam.exam_pool(scope))),
     }
@@ -402,13 +403,17 @@ def start(request, data):
         raise Problem()
     user = request.user
     mini = data.get("purpose") == "mini"
+    dates = data.get("purpose") == "dates"
     number = data.get("form", 1)
     if type(number) is not int or not 1 <= number <= 32767 or ((mini or mode == "exam") and number != 1):
         raise Problem()
     if mini and (mode != "test" or data.get("topicId") is not None):
         raise Problem()
-    purpose = "mini" if mini else "exam" if mode == "exam" else "practice"
-    topic = None if mini or mode == "exam" else topic_for(request, data)
+    if dates and (mode != "quiz" or data.get("topicId") is not None or
+                  request.course.subject != HISTORY or number > 10):
+        raise Problem()
+    purpose = "dates" if dates else "mini" if mini else "exam" if mode == "exam" else "practice"
+    topic = None if dates or mini or mode == "exam" else topic_for(request, data)
     existing = active(request.course)
     if existing:
         if existing.mode == mode and existing.form == number and existing.topic_id == (topic.pk if topic else None):
@@ -421,7 +426,7 @@ def start(request, data):
         questions = thematic.questions(request.course)
         if not questions:
             raise Problem("empty", 409)
-        title = "История Казахстана · Древний период"
+        title = "История Казахстана · Смешанный пробник"
         deadline = timezone.now() + timedelta(minutes=40)
     elif mode == "exam":
         if not settings.FULL_EXAM_ENABLED or request.course.subject != COURSE:
@@ -432,18 +437,24 @@ def start(request, data):
         title = request.course.grant.subject.title
         deadline = timezone.now() + timedelta(minutes=exam.AssessmentBlueprint.minutes)
     else:
-        forms = definitions(request.course.topics())
-        form = forms.get((topic.pk if topic else None, mode, number))
+        if dates:
+            form = thematic.date_forms(request.course).get(number)
+        else:
+            subset = [topic] if topic and request.course.subject == HISTORY else request.course.topics()
+            form = definitions(subset).get((topic.pk if topic else None, mode, number))
         if not form:
             raise Problem("empty", 409)
         seen = {q["family"] for items in request.course.attempts().values_list("questions", flat=True)
                 for q in items if "family" in q}
         questions = [exam.snapshot(q, q.family not in seen, mode == "quiz") for q in form.questions]
-        title = "Мини-проверка · Системы счисления и логика" if mini else topic.title
-        if mode == "quiz":
-            title += f" · Квиз {number}"
-        elif not mini:
-            title += f" · Тест {number}"
+        if dates:
+            title = f"100 дат · {number * 10 - 9}–{number * 10}"
+        elif mini:
+            title = "Мини-проверка · Системы счисления и логика"
+        elif mode == "quiz":
+            title = f"{topic.title} · Квиз {number}"
+        else:
+            title = f"{topic.title} · Тест {number}"
     return exam.play(Attempt.objects.create(user=user, subject_id=request.course.subject,
                                             mode=mode, title=title, topic=topic, form=number, purpose=purpose,
                                             questions=questions, deadline=deadline))
@@ -482,7 +493,7 @@ def answer(request, data):
     a.save(update_fields=["answers"])
     response = {"saved": True}
     if quiz:
-        response["feedback"] = exam.feedback(q)
+        response["feedback"] = exam.feedback(exam.display_questions([q])[0])
     return response
 
 

@@ -46,6 +46,26 @@ def public(q):
     return {k: q[k] for k in ("id", "kind", "text", "context", "options", "pairs")}
 
 
+def display_questions(questions):
+    """Use only the approved wording revision for pre-edit date rounds. Keep scoring frozen."""
+    from .access import HISTORY
+    from .models import PublicationItem
+
+    ids = {q["id"] for q in questions if q.get("subject") == HISTORY and q.get("revision") == 1
+           and q.get("family", "").startswith("KZH-DATES-")}
+    if not ids:
+        return questions
+    edits = dict(PublicationItem.objects.filter(
+        publication__subject_id=HISTORY, draft__namespace="kzh-practice-2027",
+        reason="kzh-copy-2027-01", operation="edit", base_version=1,
+        revision__model="question", revision__version=2, revision__object_id__in=ids,
+    ).values_list("revision__object_id", "revision__data"))
+    return [dict(q, text=edit["text"], explanation=edit["explanation"])
+            if (edit := edits.get(q["id"])) and edit["family"] == q["family"]
+            and edit["correct"] == q["correct"] and edit["options"] == q["options"] else q
+            for q in questions]
+
+
 def snapshot(q, fresh, assisted=False):
     skill = q.skill
     curriculum = q.topic.program_id()
@@ -60,12 +80,13 @@ def snapshot(q, fresh, assisted=False):
 
 
 def play(attempt):
+    questions = display_questions(attempt.questions)
     return {
         "id": attempt.pk, "subject": attempt.subject_id, "title": attempt.title, "mode": attempt.mode,
         "purpose": attempt.purpose, "form": attempt.form,
         "topicId": attempt.topic_id, "deadline": attempt.deadline,
-        "questions": [public(q) for q in attempt.questions], "answers": attempt.answers,
-        "feedback": {str(q["id"]): feedback(q) for q in attempt.questions
+        "questions": [public(q) for q in questions], "answers": attempt.answers,
+        "feedback": {str(q["id"]): feedback(q) for q in questions
                      if attempt.mode == "quiz" and str(q["id"]) in attempt.answers},
     }
 
@@ -84,7 +105,7 @@ def result(attempt):
             corrections[qid] = correction
     items = []
     original = 0
-    for q in attempt.questions:
+    for q in display_questions(attempt.questions):
         answer = attempt.answers.get(str(q["id"]), [])
         score, maximum = scores[str(q["id"])]
         original += score

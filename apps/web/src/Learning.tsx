@@ -4,8 +4,10 @@ import { enqueue, inspect, drain, type ReviewEvent } from './outbox'
 import { stale } from './api'
 import { Rich } from './Rich'
 import { LessonMaterials } from './LessonMaterials'
-import { HistoryNeighbors, HistorySiblings, periodPath } from './HistoryNotes'
-import { historyNotesOnly } from './logic'
+import { ReferenceLauncher } from './InfoReference'
+import { SectionArt } from './SectionArt'
+import { TopicNeighbors, SectionSiblings, periodPath, sectionPath } from './HistoryNotes'
+import { HistoryCard, HistoryPractice, HistoryQuestion, MatchChoices, QuizPace, dateTitle, datesHint, formats, historyCode, paceHint } from './HistoryPractice'
 import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { Choices, usePopup } from './motion'
 import type { ReactNode } from 'react'
@@ -154,7 +156,7 @@ function LessonActions({ topic,history }: { topic: Topic;history:Result[] }) {
           {sizes.map((count,i)=>{
             const last=lastResult(history,topic.id,mode,i+1)
             return <Link key={i} className={next===i+1?'next-form':''} to={practiceUrl(topic.id,mode,i+1)}>
-              <span>{label} {i+1}<small>{t.questionCount(count)}</small></span>
+              <span>{mode==='quiz' && topic.code?.startsWith('KZH-') && formats[i] ? formats[i].name : label+' '+(i+1)}<small>{t.questionCount(count)}</small></span>
               {last?<small>{t.lastScore(last.score,last.maxScore)}</small>:next===i+1?<b>Начать →</b>:<ChevronRight size={15}/>}
             </Link>
           })}
@@ -167,6 +169,7 @@ function LessonActions({ topic,history }: { topic: Topic;history:Result[] }) {
 
 export function LessonPage({ state, login, update, toast }: PageProps) {
   const { id } = useParams()
+  const location = useLocation()
   const topic = state.topics.find((v) => v.id === Number(id))
   const [busy, setBusy] = useState(false)
   if (!topic)
@@ -177,7 +180,9 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
       </div>
     )
   const topicId = topic.id
-  const reading = historyNotesOnly([topic])
+  const reading = topic.subject === historyCode
+  const practice = reading && !!(topic.quizCount || topic.testCount || topic.cards.length)
+  const info = topic.subject === 'informatics'
   const read = state.read.includes(topicId)
   const saved = state.saved.includes(topicId)
   async function mark(action: 'read' | 'bookmark') {
@@ -194,10 +199,16 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
   }
   return (
     <div className="lr-page">
-      <Back to={reading ? periodPath(topic.section) : '/learn'}>{t.learn}</Back>
-      <div className={'lr-lesson-grid' + (reading ? ' history-reading' : '')}>
+      {info ? (
+        <div className="lr-line ref-back">
+          <Back to={sectionPath(topic.section)}>{t.learn}</Back>
+          <ReferenceLauncher topics={state.topics} current={topic.code} />
+        </div>
+      ) : <Back to={reading ? periodPath(topic.section) : '/learn'}>{t.learn}</Back>}
+      <div className={'lr-lesson-grid' + (info ? ' history-reading info-reading' : reading ? ' history-reading' : '')}>
         <article className="panel lr-article">
           <header>
+            {info && <SectionArt code={topic.code} />}
             <div className="lr-line">
               <span className="eyebrow">{topic.section || t.lesson}</span>
               <button
@@ -213,7 +224,9 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
             <h1 className="page-title">{topic.title}</h1>
             {topic.description && <p>{topic.description}</p>}
           </header>
-          <LessonMaterials key={topic.id} topic={topic}>
+          <LessonMaterials key={topic.id + location.search} topic={topic}
+            startPractice={new URLSearchParams(location.search).get('practice') === '1'}
+            bank={practice && <HistoryPractice topic={topic} state={state} />}>
             {topic.body && (
               <footer className="lr-actions">
                 <button
@@ -233,9 +246,14 @@ export function LessonPage({ state, login, update, toast }: PageProps) {
               </footer>
             )}
           </LessonMaterials>
-          {reading && <HistoryNeighbors topic={topic} topics={state.topics} />}
+          {(reading || info) && <TopicNeighbors topic={topic} topics={state.topics} />}
         </article>
-        {reading ? <HistorySiblings topic={topic} state={state} /> : <LessonActions topic={topic} history={state.history} />}
+        {reading && !practice ? <SectionSiblings topic={topic} state={state} /> : info || practice ? (
+          <div className="info-rail">
+            <LessonActions topic={topic} history={state.history} />
+            <SectionSiblings topic={topic} state={state} />
+          </div>
+        ) : <LessonActions topic={topic} history={state.history} />}
       </div>
     </div>
   )
@@ -397,7 +415,7 @@ function Deck({
       </div>
       <progress aria-label={t.cards} value={index + 1} max={deck.length} />
       <div className="lr-stack">
-        <div key={card.id} className="lr-deal" data-back={retreat}>
+        <div key={card.id} className={subject === historyCode ? 'lr-deal kz-card-deal' : 'lr-deal'} data-back={retreat}>
           <div className="lr-turn" data-answer={back} aria-live="polite">
             {[false, true].map((answer) => (
               <div
@@ -409,9 +427,12 @@ function Deck({
                 <div className="lr-flash-label">
                   {answer ? <CircleCheck size={18} /> : <CircleHelp size={18} />}
                   {answer ? t.answer : t.front}
+                  {subject === historyCode && !review && <span> · {t.browse}</span>}
                 </div>
                 <div>
-                  <Rich text={answer ? card.back : card.front} />
+                  {subject === historyCode ?
+                    <HistoryCard text={answer ? card.back : card.front} back={answer} /> :
+                    <Rich text={answer ? card.back : card.front} />}
                 </div>
                 <button
                   ref={answer === back ? flipTarget : undefined}
@@ -463,7 +484,7 @@ export function CardsPage(props: PageProps) {
   const { id } = useParams()
   return (
     <CardCollection
-      key={(id ?? 'due') + '-' + props.state.user?.id}
+      key={(id ?? 'due') + '-' + props.state.user?.id + '-' + props.state.user?.course?.subject}
       topicId={id ? Number(id) : null}
       {...props}
     />
@@ -473,7 +494,9 @@ export function CardsPage(props: PageProps) {
 function CardCollection({ topicId, state, toast, update, login }: PageProps & { topicId: number | null }) {
   const [all, setAll] = useState(topicId !== null)
   const [help, setHelp] = useState(false)
-  const [running, setRunning] = useState(false)
+  const [running, setRunning] = useState(() => topicId !== null && state.topics.some(
+    topic => topic.id === topicId && topic.subject === historyCode && topic.cards.length > 0,
+  ))
   const [finished, setFinished] = useState(false)
   const owner = state.user?.id
   const subject = state.user?.course?.subject ?? ''
@@ -495,10 +518,12 @@ function CardCollection({ topicId, state, toast, update, login }: PageProps & { 
   }
   return (
     <div className="lr-page">
-      {topicId !== null && <Back to={'/lesson/' + topicId}>{t.backLesson}</Back>}
+      {topicId !== null && (subject === historyCode
+        ? <Back to={'/lesson/' + topicId + '?practice=1'}>{t.practice}</Back>
+        : <Back to={'/lesson/' + topicId}>{t.backLesson}</Back>)}
       <Heading
         title={topicId !== null ? t.cards : t.review}
-        detail={topicId !== null ? topics[0]?.title : t.cardsSub}
+        detail={topicId !== null ? (subject === historyCode && running ? undefined : topics[0]?.title) : t.cardsSub}
         action={
           <button className="btn lr-help" onClick={() => setHelp(true)}>
             <CircleHelp size={17} />
@@ -774,8 +799,10 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
   const topic = state.topics.find((v) => v.id === topicId)
   const exam = mode === 'exam'
   const mini=mode==='test' && topicId===null
+  const dates = mode === 'quiz' && topicId === null && user?.course?.subject === historyCode
   const form=Number(new URLSearchParams(location.search).get('form')??1)
-  const available = mini?state.miniReady:exam ? state.examReady : topic && (mode==='quiz'||mode==='test') && formSizes(topic,mode)[form-1]
+  const format = mode === 'quiz' && topic?.code?.startsWith('KZH-') ? formats[form-1] : undefined
+  const available = dates ? state.historyDateForms?.includes(form) : mini?state.miniReady:exam ? state.examReady : topic && (mode==='quiz'||mode==='test') && formSizes(topic,mode)[form-1]
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [requested, setRequested] = useState(Boolean(exam && location.state?.startExam))
@@ -789,7 +816,7 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
     let stale = false
     setBusy(true)
     setFailure('')
-    inflight.current ??= post<Play>('attempts/start/', { mode, form, purpose:mini?'mini':undefined,topicId: topicId ?? undefined })
+    inflight.current ??= post<Play>('attempts/start/', { mode, form, purpose:dates?'dates':mini?'mini':undefined,topicId: topicId ?? undefined })
     inflight.current
       .then((play) => {
         if (stale) return
@@ -808,16 +835,16 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
     return () => {
       stale = true
     }
-  }, [requested, active, user?.id, mode, form,mini,topicId, !!available, location.state?.startExam, navigate])
+  }, [requested, active, user?.id, mode, form,mini,dates,topicId, !!available, location.state?.startExam, navigate])
 
   if (active && active.mode === mode && active.topicId === topicId && (active.form??1)===form) {
     return <Session key={active.id} {...props} play={active} />
   }
-  const back = exam ? '/exam' : topic ? '/lesson/' + topicId : '/learn'
+  const back = exam ? '/exam' : topic ? '/lesson/' + topicId + (topic.subject === historyCode ? '?practice=1' : '') : '/learn'
   return (
     <div className="lr-page">
       <Back to={back}>{exam ? t.backExam : topic ? t.backLesson : t.learn}</Back>
-      <Heading title={mini?t.mini:mode==='quiz'?t.quiz+' '+form:mode==='test'?t.test+' '+form:t[mode]} detail={topic?.title} />
+      <Heading title={dates ? 'Тренажёр хронологии' : mini?t.mini:mode==='quiz'?t.quiz+' '+form:mode==='test'?t.test+' '+form:t[mode]} detail={topic?.title} />
       {active ? (
         <Blank icon="play" title={t.active} text={t.activeHint}>
           <Link className="btn primary" to={routeFor(active)}>
@@ -830,8 +857,8 @@ function PlayGate({ mode, topicId, ...props }: PageProps & { mode: Mode; topicId
       ) : (
         <Blank
           icon="play"
-          title={mini?t.miniTitle:exam ? t.examReady : topic!.title}
-          text={!user ? t.needAccount : mini?t.miniHint:exam ? t.timed : mode === 'quiz' ? t.quizHint : t.testHint}
+          title={dates ? dateTitle(form) : mini?t.miniTitle:exam ? t.examReady : format?.name ?? topic!.title}
+          text={!user ? t.needAccount : dates ? datesHint : format ? t.quizHint + ' ' + paceHint(format.seconds) : mini?t.miniHint:exam ? t.timed : mode === 'quiz' ? t.quizHint : t.testHint}
         >
           {failure && (
             <div className="lr-error" role="alert">
@@ -860,6 +887,9 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
   const navigate = useNavigate()
   const { mode, questions, answers, deadline, topicId } = play
   const quiz = mode === 'quiz'
+  const history = play.subject === historyCode
+  const format = history && quiz && topicId && state.topics.find(item => item.id===topicId)?.code?.startsWith('KZH-')
+    ? formats[(play.form ?? 1)-1] : undefined
   const [index, setIndex] = useState(() =>
     Math.max(
       0,
@@ -999,7 +1029,7 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
     <div className="lr-page" ref={top} tabIndex={-1}>
       <div className="lr-line lr-session-head">
         <div>
-          <span className="eyebrow">{play.purpose==='mini'?t.mini:t[mode]}</span>
+          <span className="eyebrow">{format?.name ?? (play.purpose==='mini'?t.mini:t[mode])}</span>
           <h1>{play.title}</h1>
         </div>
         {seconds !== null && (
@@ -1036,16 +1066,19 @@ function Session({ state, update, refresh, play }: PageProps & { play: Play }) {
               ) : null}
             </span>
           </div>
+          {format && !feedback && <QuizPace key={q.id} seconds={format.seconds} />}
           <div className="lr-change" key={q.id} data-back={backward}>
-            <QuestionBody question={q} />
+            {history ? <HistoryQuestion question={q} /> : <QuestionBody question={q} />}
             <p className="lr-instruction">{t.kind[q.kind]}</p>
+            {history && q.kind === 'matching' ?
+              <MatchChoices q={q} answer={answer} choose={choose} disabled={locked || !!feedback} correct={feedback?.correct}/> :
             <Options
               q={q}
               answer={answer}
               choose={choose}
               disabled={locked || !!feedback}
               correct={feedback?.correct}
-            />
+            />}
           </div>
           {feedback && (
             <div
@@ -1255,7 +1288,7 @@ function Breakdown({ result }: { result: Result }) {
               <ChevronDown size={18} />
             </summary>
             <div>
-              <QuestionBody question={item} />
+              {result.subject === historyCode ? <HistoryQuestion question={item} /> : <QuestionBody question={item} />}
               {item.originalScore !== undefined && (
                 <p className="subtle">{t.correctedItem(t.scoreOf(item.originalScore, item.maxScore))}</p>
               )}
@@ -1280,6 +1313,11 @@ function Breakdown({ result }: { result: Result }) {
         )
       })}
       <div className="lr-actions">
+        {result.subject === historyCode && result.topicId && (
+          <Link className="btn" to={'/lesson/' + result.topicId + '?practice=1'}>
+            <ListChecks size={17} />{t.practice}
+          </Link>
+        )}
         {result.topicId && (
           <Link className="btn primary" to={'/lesson/' + result.topicId}>
             <BookOpen size={17} />

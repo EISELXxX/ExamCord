@@ -1,4 +1,5 @@
 import type { State, Topic } from './api'
+import { diagramText } from './StudyFigure'
 export function dateKey(d: Date) {
   return [
     d.getFullYear(),
@@ -43,9 +44,13 @@ function searchable(text: string) {
 }
 
 // Only the public lesson text is searchable. Keep URLs, digests and Markdown control words out.
-export function historyExcerpt(topic: Topic, q: string) {
-  if (topic.subject !== 'kazakhstan-history' || !q.trim()) return null
-  const plain = topic.body
+export function lessonExcerpt(topic: Topic, q: string) {
+  if (!q.trim() || !topic.body || !['kazakhstan-history', 'informatics'].includes(topic.subject)) return null
+  const body = topic.subject === 'informatics'
+    ? diagramText(topic.body).replace(/^```history[\s\S]*?^```[ \t]*$/gm, '')
+      .replace(/^```[a-z]*|`/gm, '')
+    : topic.body
+  const plain = body
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^`{3}history\s*\n(?:time|cards|flow)\||^`{3}|^#{2,3} |^> |^\|[-:| ]+\|$/gm, '')
     .replace(/\*\*/g, '').replace(/[\s|]+/g, ' ').trim()
@@ -64,7 +69,7 @@ export function historyExcerpt(topic: Topic, q: string) {
 export function matchTopic(topic: Topic, q: string) {
   if (!q.trim()) return true
   const labels = [topic.title, topic.description, topic.section, ...lessonChapters(topic)].join(' ')
-  return searchable(labels).includes(searchable(q.trim())) || !!historyExcerpt(topic, q)
+  return searchable(labels).includes(searchable(q.trim())) || !!lessonExcerpt(topic, q)
 }
 export function streak(dates: string[], today = new Date()) {
   let v = dates.includes(dateKey(today)) ? today : moveDay(today, -1),

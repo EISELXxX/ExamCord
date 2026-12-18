@@ -128,6 +128,8 @@ class CourseAccess:
             return Attempt.objects.none()
         # Exam snapshots have no single topic. A practice snapshot must also match its topic.
         return Attempt.objects.filter(
-            Q(topic__subject_id=F("subject_id")) | Q(mode="exam", topic__isnull=True) | Q(purpose="mini", topic__isnull=True),
+            Q(topic__subject_id=F("subject_id")) | Q(mode="exam", topic__isnull=True) |
+            Q(purpose="mini", topic__isnull=True) |
+            Q(subject_id=HISTORY, purpose="dates", mode="quiz", topic__isnull=True),
             user_id=self.grant.user_id, subject_id=self.subject,
         )
